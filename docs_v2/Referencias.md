@@ -246,7 +246,7 @@ As versões vêm de `pyproject.toml`. SciPy e NumPy são dependências transitiv
 | PyArrow | 26.0.1 | [arrow.apache.org/docs/python](https://arrow.apache.org/docs/python/) | Sem artigo | Parquet em `src/continual_bench/datasets/zia.py`, `pinned_streams.py`, `cifar_parquet.py` |
 | DuckDB | 1.5.4 | [duckdb.org/docs](https://duckdb.org/docs/) | Sem artigo citado | Consultas sobre os snapshots Zia em `src/continual_bench/datasets/zia.py` |
 | MLflow (`mlflow-skinny`) e `sagemaker-mlflow` | 3.17.2 e 0.5.0 | [mlflow.org/docs](https://mlflow.org/docs/latest/) | Sem artigo | Tracking em `src/continual_bench/infrastructure/` |
-| ZenML | 0.98.0 | [docs.zenml.io](https://docs.zenml.io/) | Sem artigo | `src/continual_bench/orchestration/zenml_pipeline.py`, `zenml_steps.py` |
+| Graylog | 7.1.0 | [graylog.org](https://graylog.org/) | Sem artigo | `src/continual_bench/observability/` (`compose.yaml`, perfil `observability`) |
 | Apache Airflow | 3.3.2 (imagem) | [airflow.apache.org](https://airflow.apache.org/docs/apache-airflow/3.3.2/) | Sem artigo | DAGs em `dags/` |
 | Apache Kafka (`confluent-kafka`) | 4.3.1 (servidor) e 2.16.0 (cliente) | [kafka.apache.org](https://kafka.apache.org/documentation/), [cliente Python](https://docs.confluent.io/kafka-clients/python/current/overview.html) | Sem artigo | `KafkaTransport` em `src/continual_bench/infrastructure/services.py` |
 | MinIO | commit `9e49d5e7a648f00e26f2246f4dc28e6b07f8c84a` fixado em `docker/minio/Dockerfile` | [repositório](https://github.com/minio/minio) | Sem artigo | Armazenamento S3 local da pilha Docker Compose |

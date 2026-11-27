@@ -29,7 +29,9 @@ Fora do gate ficam quatro entradas com `prepare_kind="none"`: as duas variantes 
 
 `load_dataset` aceita de 10 a 10.000 exemplos por fonte e, para as fontes que encapsulam um fluxo, aplica atraso de rótulo de 3 unidades (`PREPARED_LABEL_DELAY`) e relógio iniciado em `1735689600` (`EPOCH`).
 
-**Estado:** Implementado. Validado por `tests/test_components.py`, `tests/test_image_datasets.py`, `tests/test_temporal_vision.py`, `tests/test_real_stream_datasets.py`, `tests/test_insects_datasets.py` e `tests/test_real_sources.py`. Em 4 de novembro de 2026, um smoke com 100 exemplos originais distintos e duas épocas por fonte aprovou as 17 fontes atuais (Stream51, então a 18ª, ficou bloqueado). A consolidação, com o hash dos fontes `c12041fa90c65452d7abe64e66d6f0c3bdfd2a6aafd9c79254224d63f7912d30`, está no histórico Git: `git show f835ee8:reports/semana09-datasets/consolidation.json`.
+**Estado:** Implementado. Validado por `tests/unit/application/test_components.py`, `tests/unit/datasets/test_image_datasets.py`, `tests/unit/datasets/test_temporal_vision.py`, `tests/unit/datasets/test_real_stream_datasets.py`, `tests/unit/datasets/test_insects_datasets.py` e `tests/integration/datasets/test_real_sources.py`. Em 4 de novembro de 2026, um smoke com 100 exemplos originais distintos e duas épocas por fonte aprovou as 17 fontes atuais (Stream51, então a 18ª, ficou bloqueado). A consolidação, com o hash dos fontes `c12041fa90c65452d7abe64e66d6f0c3bdfd2a6aafd9c79254224d63f7912d30`, está no histórico Git: `git show f835ee8:reports/semana09-datasets/consolidation.json`.
+
+Além do avaliador por blocos (`stream_benchmark.py`), o carregador unificado `src/continual_bench/datasets/streams_unified.py` alimenta os protocolos CARA e UPF (`src/continual_bench/protocols/`) para `electricity`, `airlines` (incluindo arquivos `.parquet`, `.arff` e `.csv`), `insects_abrupt_imbalanced` e `insects_incremental_abrupt_reoccurring_imbalanced`.
 
 ## Geradores sintéticos
 

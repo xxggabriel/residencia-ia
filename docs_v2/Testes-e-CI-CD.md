@@ -4,30 +4,31 @@ Esta página descreve como a suíte de testes está organizada, como executá-la
 
 ## Organização da suíte
 
-Os testes ficam em `tests/`, em arquivos planos `test_<assunto>.py`, sem subpastas. Os prefixos indicam a área: `test_aws_*` (perfil AWS com dublês, sem chamar a AWS), `test_zia_*`, `test_tracking_*`, `test_task_*`, `test_epoch_*`, `test_binary_*`, entre outros. A configuração do pytest está em `pyproject.toml`:
+Os testes ficam em `tests/`, organizados em três subdiretórios que espelham a estrutura de `src/continual_bench/`: `tests/unit/`, `tests/integration/` e `tests/e2e/` (além de `tests/conftest.py` e `tests/e2e/_service_fakes.py`). A configuração do pytest está em `pyproject.toml`:
 
 - `testpaths = ["tests"]` e `pythonpath = ["."]`, o que torna `examples/` e `tests/` importáveis durante os testes;
 - `addopts = "-m 'not services and not benchmark'"`, aplicado a toda execução do pytest que não informe outro `-m`.
 
-Na revisão atual, `uv run --frozen pytest --collect-only -q` coleta 1804 testes, dos quais 50 ficam fora da seleção padrão por serem marcados `services`. O número muda conforme o código evolui.
+O número total de testes coletados por `uv run --frozen pytest --collect-only -q` varia conforme novos testes são adicionados; os marcados como `services` ficam fora da seleção padrão.
 
 Alguns testes estruturais merecem destaque:
 
 | Teste | O que garante |
 |---|---|
-| `tests/test_architecture.py` | Regra de dependência entre camadas e ausência de bibliotecas de terceiros no `core` (ver [Arquitetura](Arquitetura#camadas-e-regra-de-dependência)) |
-| `tests/test_config_files.py` | Herança `extends`, identidades fixas das configurações versionadas e que toda configuração de entrada resolve |
-| `tests/test_benchmark_dags.py` | Quantidade e unicidade de casos planejados pelas DAGs, inclusive 261 (v3), 289 (v4) e 867 (v5) configurações |
-| `tests/test_application.py` | Retomada por ponto de recuperação igual à execução ininterrupta; corrupção, *lock* e manifesto divergente falham fechado |
+| `tests/unit/test_architecture.py` | Regra de dependência entre camadas e ausência de bibliotecas de terceiros no `core` (ver [Arquitetura](Arquitetura#camadas-e-regra-de-dependência)) |
+| `tests/unit/config/test_config_files.py` | Herança `extends`, identidades fixas das configurações versionadas e que toda configuração de entrada resolve |
+| `tests/integration/orchestration/test_benchmark_dags.py` | Contrato e planejamento das DAGs `benchmark_campaign` e `bench_readiness` |
+| `tests/integration/application/test_application.py` | Retomada por ponto de recuperação igual à execução ininterrupta; corrupção, *lock* e manifesto divergente falham fechado |
+| `tests/e2e/protocols/test_unified_pipeline.py` | Fluxo ponta a ponta do protocolo unificado CARA e UPF |
 
 ## Marcadores
 
 | Marcador | Significado (de `pyproject.toml`) | Situação na suíte |
 |---|---|---|
-| `services` | Exige Kafka, MinIO, MLflow e ZenML reais | Usado em `test_services.py`, `test_epoch_services.py`, `test_task_services.py`, `test_nonlinear_services.py`, `test_typed_cost_services.py`, `test_aws_cost_services.py`; excluído por padrão |
+| `services` | Exige Kafka, MinIO e MLflow reais | Usado em `tests/e2e/infrastructure/test_services.py`, `test_epoch_services.py`, `test_task_services.py`, `test_nonlinear_services.py`, `test_typed_cost_services.py`; excluído por padrão |
 | `benchmark` | Experimento completo, fora dos testes rápidos | Declarado e excluído por padrão, mas nenhum teste o usa atualmente |
-| `zia_extended_seeds` | Sementes adicionais (43 e 44) dos testes de integração Zia | Parâmetros em `test_zia_metrics_only.py` e `test_stream_holdout_invariance.py`; rodam localmente, excluídos no CI |
-| `observation_pngs` | Renderiza os PNGs de observação | `test_training_figures.py` e um caso de `test_generic_cloud_tracking.py`; rodam no padrão e no CI |
+| `zia_extended_seeds` | Sementes adicionais (43 e 44) para testes estendidos de streams fixados | Rodam localmente, excluídos no CI |
+| `observation_pngs` | Renderiza os PNGs de observação | `tests/unit/infrastructure/test_training_figures.py` e testes de tracking; rodam no padrão e no CI |
 
 `tests/conftest.py` tem uma *fixture* automática que desliga a renderização Matplotlib de PNGs em todos os testes sem os marcadores `observation_pngs`, `services` ou `benchmark`. Os testes rápidos continuam gerando os dados, manifestos e HTML das observações, apenas sem as imagens.
 
@@ -36,10 +37,10 @@ Alguns testes estruturais merecem destaque:
 | Objetivo | Comando |
 |---|---|
 | Suíte rápida em paralelo (como no hook) | `make test` |
-| Um arquivo | `uv run --frozen pytest -q tests/test_config_files.py` |
+| Um arquivo | `uv run --frozen pytest -q tests/unit/config/test_config_files.py` |
 | Igual ao CI, sem paralelismo | `uv run --frozen pytest -q -m 'not services and not benchmark and not zia_extended_seeds'` |
-| Somente sementes Zia adicionais | `uv run --frozen pytest -m zia_extended_seeds` |
-| Integração com serviços reais | `docker compose -f compose.yaml --env-file <arquivo> exec worker-1 pytest -q -m services tests/test_services.py` |
+| Somente sementes estendidas | `uv run --frozen pytest -m zia_extended_seeds` |
+| Integração com serviços reais | `docker compose -f compose.yaml --env-file <arquivo> exec worker-1 pytest -q -m services tests/e2e/infrastructure/test_services.py` |
 
 `make test` executa `MLFLOW_ASYNC_LOGGING_THREADPOOL_SIZE=1 uv run --frozen pytest -q -n 6 --dist=loadfile`. A opção `-n 6` vem do plugin `pytest-xdist` (extra `dev`, presente em `uv.lock`), que distribui os arquivos de teste em seis processos (`--dist=loadfile` mantém cada arquivo no mesmo processo). Como herda o `addopts`, `make test` inclui as sementes `zia_extended_seeds`, ao contrário do CI.
 

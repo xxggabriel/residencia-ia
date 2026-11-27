@@ -96,7 +96,7 @@ No modo `artifact_mode: metrics_only`, nenhum estado de modelo é persistido. `v
 | `state/<run_key>/` (padrão da CLI: `--state state`) | `events.jsonl`, `manifest.json`, `report.json`, `checkpoint.bin`, `model-versions.json`, `models.bin`, `artifacts/plots/`, `artifacts/data/`, `training-history.json`, `tracking-observations/`, `config.json`, `environment.json`, `receipt.json` | Runner e publicadores |
 | MinIO, bucket `BENCH_BUCKET` (padrão `benchmarks`), chave `<run_key>/<arquivo>` | Relatório, manifesto, checkpoint e eventos; no modo `metrics_only`, todos os arquivos da execução exceto `events.jsonl` e `receipt.json` | `publish()` em `src/continual_bench/infrastructure/services.py`, com `--services` |
 | MLflow | Parâmetros, métricas, tags e artefatos de cada execução | Ver [Tracking e Evidências](Tracking-e-Evidencias) |
-| `s3://zenml-artifacts` no MinIO | Artefatos e logs das etapas ZenML | Stack `benchmark-minio-v2` do Docker Compose |
+| `s3://mlflow` no MinIO | Artefatos dos experimentos no MLflow | `compose.yaml` (`mlflow`) |
 | S3 na AWS | Relatórios de campanhas, `final.json` por run e resultados de consultas Athena | Ver [Execução na AWS](Execucao-na-AWS) |
 | `evidencias/` | Evidências científicas versionadas, sem pesos nem checkpoints | Exportações manuais auditadas |
 

@@ -1,19 +1,20 @@
 # Tracking e Evidências
 
-Esta página descreve o que o `continual-bench` registra no MLflow e no ZenML, localmente e na AWS, quais scripts fazem backfill e verificação desses registros, e o que contém cada pacote de evidência versionado em `evidencias/`. A última parte orienta a leitura cautelosa das tabelas e figuras.
+Esta página descreve o que o `continual-bench` registra no MLflow (localmente e na AWS) e no Graylog, quais scripts fazem backfill e verificação desses registros, e onde ficam os relatórios e figuras consolidados. A última parte orienta a leitura cautelosa das tabelas e figuras.
 
 ## Visão geral
 
 | Capacidade | Onde está | Estado |
 | --- | --- | --- |
 | Publicação no MLflow local (Docker Compose) com `--services` | `src/continual_bench/infrastructure/services.py`, `metric_tracking.py`, `run_artifacts.py` | **Implementado**; testes de integração exigem serviços reais (marcador `services`) |
-| Publicação no MLflow gerenciado do SageMaker (REST/SigV4 e SDK `sagemaker-mlflow`) | `src/continual_bench/infrastructure/aws/mlflow_tracking.py` | **Implementado**; evidência de uso real nos experimentos 403 a 408 e 430 citados em `evidencias/semana-10/insects/consolidacao.md` |
-| Camada comum de tracking (lotes, reconciliação, runs filhas, uploads paralelos) | `src/continual_bench/infrastructure/tracking/` | **Validado**: `tests/test_tracking_package.py` |
-| Métricas de sistema amostradas | `src/continual_bench/evaluation/system_metrics.py` | **Validado**: `tests/test_run_artifacts.py` |
-| Runs filhas por ajuste com seed | `src/continual_bench/infrastructure/training_tracking.py` | **Validado**: `tests/test_training_seed_tracking.py` |
-| Pipeline ZenML `finite_benchmark` | `src/continual_bench/orchestration/zenml_pipeline.py`, `zenml_steps.py` | **Implementado** |
-| Backfill e verificação de registros | `scripts/backfill_*.py`, `scripts/verify_*.py` | **Implementado**; `tests/test_tracking_backfill.py` e `tests/test_tracking_verification.py` cobrem parte da lógica |
-| Pacotes de evidência da Semana 10 e da campanha F109 | `evidencias/` | **Validado** por checksums; ver [Reprodutibilidade e Artefatos](Reprodutibilidade-e-Artefatos#conferir-checksums) |
+| Publicação incremental de campanhas CARA/UPF no MLflow | `src/continual_bench/tracking/mlflow_publisher.py`, `tracker.py` | **Validado**: `tests/integration/tracking/test_incremental_campaign_tracking.py` |
+| Publicação no MLflow gerenciado do SageMaker (REST/SigV4 e SDK `sagemaker-mlflow`) | `src/continual_bench/infrastructure/aws/mlflow_tracking.py` | **Implementado** |
+| Camada comum de tracking (lotes, reconciliação, runs filhas, uploads paralelos) | `src/continual_bench/infrastructure/tracking/` | **Validado** |
+| Métricas de sistema amostradas | `src/continual_bench/evaluation/system_metrics.py` | **Validado**: `tests/integration/infrastructure/test_run_artifacts.py` |
+| Runs filhas por ajuste com seed | `src/continual_bench/infrastructure/training_tracking.py` | **Validado**: `tests/unit/infrastructure/test_training_seed_tracking.py` |
+| Observabilidade de logs operacionais e de tarefas (Graylog/GELF) | `src/continual_bench/observability/` | **Validado**: `tests/integration/observability/` |
+| Backfill e verificação de registros | `scripts/verify_*.py`, `scripts/collect_*.py`, `scripts/export_*.py` | **Implementado**; `tests/integration/infrastructure/test_tracking_backfill.py` e `tests/unit/core/test_tracking_verification.py` |
+| Relatórios e figuras consolidados | `docs_v2/relatorios/` | **Atualizado** para os 4 streams (incluindo INSECTS) |
 
 ## MLflow local
 
@@ -66,7 +67,7 @@ As definições das métricas estão em [Métricas](Metricas) e no catálogo `co
 
 ### Métricas de sistema
 
-`SystemMetricsSampler` lê o processo, o cgroup v2 e o host em uma thread separada: na partida, a cada `BENCH_SYSTEM_METRICS_INTERVAL` segundos e no fim. O intervalo padrão é **5,0 segundos** (`DEFAULT_INTERVAL` em `src/continual_bench/evaluation/system_metrics.py`, confirmado por `tests/test_run_artifacts.py`). A série é limitada a 3.600 amostras: ao atingir o limite, metade é descartada e o intervalo dobra. No modo `metrics_only`, o runner desativa esse limite. GPUs NVIDIA só aparecem quando `pynvml` e o driver existem. A amostragem observa e não altera predições nem decisões.
+`SystemMetricsSampler` lê o processo, o cgroup v2 e o host em uma thread separada: na partida, a cada `BENCH_SYSTEM_METRICS_INTERVAL` segundos e no fim. O intervalo padrão é **5,0 segundos** (`DEFAULT_INTERVAL` em `src/continual_bench/evaluation/system_metrics.py`, confirmado por `tests/integration/infrastructure/test_run_artifacts.py`). A série é limitada a 3.600 amostras: ao atingir o limite, metade é descartada e o intervalo dobra. No modo `metrics_only`, o runner desativa esse limite. GPUs NVIDIA só aparecem quando `pynvml` e o driver existem. A amostragem observa e não altera predições nem decisões.
 
 ### Desempenho da publicação
 
@@ -83,44 +84,19 @@ As definições das métricas estão em [Métricas](Metricas) e no catálogo `co
 
 Os ganhos de tempo dessas otimizações foram medidos em testes com latência simulada. Não há medição com chamadas reais ao MLflow gerenciado na AWS registrada no repositório.
 
-## ZenML
-
-Com `--zenml`, a CLI executa o pipeline `finite_benchmark` (`src/continual_bench/orchestration/zenml_steps.py`), com as etapas `materialize`, `benchmark`, `audit_drift_and_retraining` e `persist`, sem cache e com logs por etapa. No modo de serviços, `ZENML_STORE_URL` precisa ser uma URL HTTP remota.
-
-No Docker Compose, o projeto é `default` e a stack `benchmark-minio-v2` grava artefatos em `s3://zenml-artifacts` no MinIO (`compose.yaml`, `scripts/bootstrap_zenml.py`). Fora do Compose, o padrão é o projeto `continual-benchmark` e uma stack local `benchmark-local-v1`, cujos arquivos o servidor ZenML não consegue exibir. O ZenML não é usado no perfil AWS.
-
 ## Backfill e verificação
 
 Os scripts abaixo leem execuções já concluídas e não treinam modelos. Vários assumem caminhos do container worker (`/app`, `/state`).
 
 | Script | Finalidade | Entradas principais |
 | --- | --- | --- |
-| `scripts/backfill_training_history.py` | Inspeciona ou recupera o histórico por ajuste de runs antigas; com `--apply`, grava evidência derivada | fontes locais, `s3://.../final.json` ou `--run-id`; `--output-dir` |
-| `scripts/backfill_tracking_metrics.py` | Enriquece runs existentes com `tracking_v1` sem substituir relatórios | `--manifest` (padrão `configs/history/campaign-nonlinear-v5.json`), `--state`, `--publish` |
-| `scripts/verify_tracking_metrics.py` | Auditoria somente leitura de sidecars e históricos do MLflow | `--manifest`, `--state`, `--output` |
-| `scripts/backfill_zia_artifacts.py` | Completa experimentos Zia a partir de relatórios retidos | IDs de experimento |
-| `scripts/verify_dataset_suite.py` | Reconstrói escores e coortes pareadas a partir das predições; `--native-tracking` confere o MLflow | `--output` |
-| `scripts/verify_versioned_campaign.py`, `collect_controlled_campaign.py`, `collect_versioned_references.py`, `summarize_versioned_campaign.py` | Coleta e auditoria das campanhas `controlled-v3` e `versioned-v4` dentro do worker | manifestos em `configs/history/` |
-| `scripts/export_corrective_evidence.py`, `export_dataset_epoch_evidence.py`, `export_task_evidence.py` | Exportam evidência somente de métricas, sem copiar dados brutos ou modelos | `--state`, `--output` |
+| `scripts/verify_dataset_suite.py` | Reconstrói escores e coortes pareadas a partir das predições | `--output` |
+| `scripts/collect_controlled_campaign.py`, `collect_versioned_references.py` | Coleta e auditoria das campanhas históricas | manifestos em `configs/history/` |
+| `scripts/export_corrective_evidence.py`, `scripts/aws/export_dataset_evidence.py` | Exportam evidência somente de métricas, sem copiar dados brutos ou modelos | `--state`, `--output` |
 
-Exemplo de inspeção sem efeito colateral:
+## Relatórios e pacotes de evidência
 
-```bash
-python scripts/backfill_training_history.py /caminho/dos/resultados
-python scripts/backfill_training_history.py --apply --output-dir /caminho/novo /caminho/dos/resultados
-```
-
-## Pacotes de evidência
-
-As evidências vigentes são as listadas abaixo. O dossiê da campanha corretiva (`evidencias/benchmark-corrigido/`) foi removido da árvore (commit `8e1a4415e`) e só pode ser consultado pelo histórico Git.
-
-| Pacote | Origem | Conteúdo | Estado |
-| --- | --- | --- | --- |
-| `evidencias/aws-benchmarks/` | Campanha F109 na AWS, revisão `f1092ee0232a6d16504b3a2211a037c41a02068a`, protocolo `ordered-stream-batch-prequential-metrics-v2`, modelo XGBoost; resultados de consultas Athena identificadas em `provenance.json` | CSVs das consultas 12, 13b, 14b e 16, tabelas por seed e resumos, `manifest.json`, `provenance.json`, `validation.json`, `metric-dictionary.csv` | 132 unidades completas (4 streams × 11 políticas × 3 seeds) e 133 tentativas operacionais, uma delas a retomada de uma publicação sem novo treino (`provenance.json`) |
-| `evidencias/aws-benchmarks/papers/` | Valores transcritos dos artigos CARA e UPF e médias dos harnesses históricos | 110 fatos de referência e 74 pares históricos, parâmetros, comparabilidade de protocolo e limitações | Separado da F109; não combinado numericamente com ela (`manifest.json`, campo `papers`) |
-| `evidencias/semana-10/insects/` | Campanha `insects-72-v1` no AWS Batch com tracking no SageMaker MLflow; experimentos 403 a 408 (revisão `ffe0b89`) e 430 (revisão `31656c4`); consulta de 18/11/2026 (`consolidacao.md`) | `runs.csv`, `metricas-mlflow.csv` (24.723 registros), médias, métricas pareadas, regimes, detector ADWIN, janelas, 9 figuras, PDF e `SHA256SUMS` | 66 de 72 execuções completas (`dados/cobertura.csv`); faltam as seis de Online com Hoeffding (duas configurações × três seeds) |
-| `evidencias/semana-10/cara-upf/` | Execuções locais dos protocolos dos artigos em 17/11/2026, base `178939e26bead00c58c211668d2c7b84bf668aed` (`dados/manifesto-execucao.json`) | JSONs comprimidos de UPF (10 seeds), CARA (5 seeds), comparação pareada (10 seeds), trajetórias, 6 figuras e `SHA256SUMS` | Completo para o escopo declarado; `git_revision` registrado como `uncommitted` |
-| `reports/semana-10-narrativa/` | Material local da publicação das figuras da Semana 10 | Corpo do PR, recibos do GitHub e um `mlflow.db` de testes | Não versionado (`reports/` está no `.gitignore`) |
+O diretório `evidencias/` foi removido da árvore principal do repositório para manter o histórico leve (podendo ser consultado via histórico Git em commits anteriores). Os relatórios analíticos consolidados e figuras SVG geradas a partir dos benchmarks atuais (incluindo CARA/UPF para os 4 streams com INSECTS) ficam versionados em `docs_v2/relatorios/`.
 
 Os quatro CSVs nomeados por identificador de consulta foram recodificados das linhas salvas da API Athena; o `provenance.json` registra que isso não afirma identidade de bytes com o CSV original no S3. Também registra `native_mlflow_histories_requeried: false` e `canonical_full_validation_claimed: false`. O hash do catálogo de métricas registrado na F109 coincide com o de `configs/contracts/metric-definitions.json` na árvore atual.
 

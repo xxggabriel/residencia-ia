@@ -26,7 +26,7 @@ Esta Wiki descreve o estado atual do código na branch `main`. Quando uma inform
 - [Métricas](Metricas): o que cada família de métricas mede, unidade, direção desejável e limitações.
 - [Custos e recursos](Custos-e-Recursos): escopos de custo, estimativas e medições de recursos computacionais.
 - [Reprodutibilidade e artefatos](Reprodutibilidade-e-Artefatos): seeds, identidade das execuções, locks, manifestos e checksums.
-- [Tracking e evidências](Tracking-e-Evidencias): MLflow, ZenML, pacotes de evidência, notebooks, figuras e interpretação.
+- [Tracking e evidências](Tracking-e-Evidencias): MLflow, observabilidade, pacotes de evidência, notebooks, figuras e interpretação.
 
 ## Operação e qualidade
 
@@ -51,4 +51,4 @@ As capacidades são classificadas com os rótulos abaixo.
 | Planejado | Descrito em planos, sem código correspondente. |
 | Pendente | Lacuna reconhecida ou trabalho não concluído. |
 
-Caminhos de arquivos aparecem entre crases e são relativos à raiz do repositório. Quando há dúvida entre um texto e o comportamento executável (código, configurações, testes e workflows), vale o comportamento executável. Evidências de execução ficam em `evidencias/`, com manifestos e checksums.
+Caminhos de arquivos aparecem entre crases e são relativos à raiz do repositório. Quando há dúvida entre um texto e o comportamento executável (código, configurações, testes e workflows), vale o comportamento executável. Relatórios consolidados e figuras ficam em `docs_v2/relatorios/`.

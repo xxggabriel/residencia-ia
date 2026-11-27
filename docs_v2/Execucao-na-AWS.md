@@ -2,7 +2,7 @@
 
 Esta página descreve o perfil AWS do `continual-bench`: serviços e stacks provisionados, módulos ativáveis, publicação por GitHub Actions, preparação de datasets, campanhas de benchmark, cancelamento e remoção. A operação do dia a dia, a recuperação de falhas e o diagnóstico estão em [Operação e Diagnóstico](Operacao-e-Diagnostico); custos e recursos medidos estão em [Custos e Recursos](Custos-e-Recursos).
 
-O perfil AWS é independente do laboratório local (Docker Compose, Airflow, ZenML, MinIO e Kafka), descrito em [Execução Local](Execucao-Local). O protocolo científico é o mesmo nos dois caminhos: o transporte AWS só move entradas e saídas, e o teste `test_worker_matches_the_local_protocol` (`tests/test_aws_planning_worker.py`) compara janelas, digests de predições e de modelos e a matriz de confusão do holdout entre uma run do caminho AWS e uma run local.
+O perfil AWS é independente do laboratório local (Docker Compose, Airflow, MinIO e Kafka), descrito em [Execução Local](Execucao-Local). O protocolo científico é o mesmo nos dois caminhos: o transporte AWS só move entradas e saídas, e os testes automatizados comparam janelas, digests de predições e de modelos e a matriz de confusão do holdout entre uma run do caminho AWS e uma run local.
 
 ## Estado das capacidades
 
@@ -59,7 +59,7 @@ Nenhum evento inicia campanhas automaticamente. O EventBridge apenas observa job
 | `continual-bench-persistent` | `infra/cloudformation/persistent.yaml` | `scripts/aws/bootstrap.sh` | KMS, buckets de dados, artefatos, billing e logs de acesso, ECR. Recursos com retenção e proteção contra término |
 | `continual-bench-cicd` | `infra/cloudformation/cicd.yaml` | `scripts/aws/bootstrap.sh` | Provedor OIDC do GitHub e roles de deploy |
 | `continual-bench-runtime` | `infra/cloudformation/root.yaml` | Workflow `Build and deploy` | Stacks aninhadas dos módulos (próxima seção) |
-| `continual-bench-interface-endpoints` | `infra/cloudformation/modules/interface-endpoints.yaml` | Sob demanda, pelos workflows de benchmark e de datasets | Endpoints de interface da VPC; removida quando filas e execuções ficam ociosas |
+| `InterfaceEndpoints` (aninhada em `root.yaml`) | `infra/cloudformation/modules/interface-endpoints.yaml` | Provisionada pela stack raiz `root.yaml` | Endpoints de interface da VPC para as tasks Fargate privadas do Batch |
 | `continual-bench-studio` | `infra/cloudformation/studio.yaml` | Implantação separada | Pipeline `continual-bench-campaign` com callbacks para Step Functions |
 | `continual-bench-studio-native` | `infra/cloudformation/studio-native.yaml` | `scripts/aws/deploy_native_pipeline.sh` | Pipeline `continual-bench-native` (Processing, Training e Tuning do Social) |
 | `continual-bench-studio-catalog` | `infra/cloudformation/studio-catalog.yaml` | `scripts/aws/deploy_studio_catalog.sh` | Publicação automática de snapshots e avaliações no catálogo |
@@ -73,6 +73,7 @@ O template `infra/cloudformation/root.yaml` aninha um módulo por stack. Os quat
 | Módulo | Template | Flag e padrão | Função |
 |---|---|---|---|
 | Rede | `modules/network.yaml` | sempre | VPC privada, sub-redes sem rota para a internet, gateway endpoint do S3 |
+| Interface Endpoints | `modules/interface-endpoints.yaml` | sempre | Endpoints de interface da VPC (ECR, Logs, SageMaker, MLflow e opcionais) |
 | Execução | `modules/execution.yaml` | sempre | Batch, job definitions, CodeBuild, Lambdas, state machines, MLflow App (`EnableMlflowTracking=true`) |
 | Observabilidade | `modules/observability.yaml` | sempre | SNS, regras EventBridge, alarmes e dashboard |
 | Analytics | `modules/analytics.yaml` | sempre | Banco Glue `continual_bench`, tabelas e workgroup Athena |
@@ -112,7 +113,7 @@ A suíte de quatro streams exige valores diferentes dos padrões em dois pontos:
 - O S3 é acessado pelo gateway endpoint. ECR API, ECR Docker e CloudWatch Logs usam endpoints de interface; SageMaker API e MLflow entram com `EnableModelRegistry` e `EnableMlflowTracking`; Kinesis e Feature Store runtime entram com os módulos correspondentes (`infra/cloudformation/modules/interface-endpoints.yaml`).
 - O acesso dos workers ao S3 exige a condição `aws:SourceVpce` do gateway endpoint. `TerminateJob` exige a tag `cb-stack`. Cada serviço tem role própria e `iam:PassRole` é restrito.
 - Buckets com KMS, versionamento, bloqueio de acesso público e TLS obrigatório. O bucket de dados nega `DeleteObjectVersion` em `datasets/`, `campaigns/` e `releases/` para qualquer principal exceto a role `continual-bench-data-steward`, criada manualmente.
-- As fontes de dados Zia são públicas; o GitHub Actions obtém credenciais temporárias por OIDC (OpenID Connect, federação de identidade sem chaves de longa duração).
+- As fontes de dados são baixadas ou preparadas de forma controlada; o GitHub Actions obtém credenciais temporárias por OIDC (OpenID Connect, federação de identidade sem chaves de longa duração).
 
 ## Bootstrap
 

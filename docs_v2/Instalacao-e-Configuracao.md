@@ -32,11 +32,11 @@ O pacote base declara quatro dependências fixadas: `river==0.26.1`, `scikit-lea
 | Extra | Pacotes (versões em `pyproject.toml`) | Uso |
 |---|---|---|
 | `dev` | `pytest==9.1.1`, `pytest-xdist>=3.8.0`, `ruff==0.15.7` | Testes (inclusive paralelos com `-n`) e lint |
-| `services` | `zenml==0.98.0`, `mlflow-skinny==3.17.2`, `boto3`, `confluent-kafka==2.16.0`, `s3fs`, `pandas`, `matplotlib`, `psutil` | Integração com ZenML, MLflow, Kafka e MinIO/S3 |
+| `services` | `mlflow-skinny==3.17.2`, `boto3`, `confluent-kafka==2.16.0`, `s3fs`, `pandas`, `matplotlib`, `psutil` | Integração com MLflow, Kafka e MinIO/S3 |
 | `datasets` | `Pillow==13.0.0`, `pyarrow==26.0.1` | Loaders nativos de imagens e Parquet |
-| `large-datasets` | `duckdb==1.5.4`, `xgboost-cpu==3.2.0` (Linux x86_64) ou `xgboost==3.2.0` (demais plataformas) | Fluxos Zia e avaliação UPF de referência |
+| `large-datasets` | `duckdb==1.5.4`, `xgboost-cpu==3.2.0` (Linux x86_64) ou `xgboost==3.2.0` (demais plataformas) | Fluxos em escala e avaliação UPF de referência |
 | `plots` | `matplotlib==3.11.2` | Figuras detalhadas registradas com `mlflow.log_figure()` |
-| `aws` | `boto3`, `pandas`, `psutil` | Perfil AWS gerenciado, sem ZenML, Kafka, MinIO nem Airflow |
+| `aws` | `boto3`, `pandas`, `psutil` | Perfil AWS gerenciado, sem Kafka, MinIO nem Airflow |
 | `aws-mlflow` | `boto3`, `pandas`, `mlflow-skinny`, `sagemaker-mlflow==0.5.0`, `matplotlib`, `psutil` | MLflow gerenciado do SageMaker; sem ele os workers usam o cliente REST/SigV4 |
 | `replication` | nenhum | Mantido vazio por compatibilidade com comandos antigos |
 
@@ -69,8 +69,8 @@ uv export --frozen --extra dev --extra services --extra datasets --extra large-d
 | Variável | Propósito em `compose.yaml` |
 |---|---|
 | `WEB_BIND_IP` | Endereço privado onde as interfaces web são publicadas; também entra em `--allowed-hosts` e `--cors-allowed-origins` do MLflow |
-| `WEB_USER` | Usuário administrativo do Airflow, ZenML e MLflow; também é `MLFLOW_TRACKING_USERNAME` dos workers |
-| `WEB_PASSWORD` | Senha do Airflow e do ZenML |
+| `WEB_USER` | Usuário administrativo do Airflow e MLflow; também é `MLFLOW_TRACKING_USERNAME` dos workers |
+| `WEB_PASSWORD` | Senha do Airflow |
 | `MLFLOW_PASSWORD` | Senha exclusiva do administrador do MLflow; o código exige pelo menos 12 caracteres |
 | `MINIO_USER`, `MINIO_PASSWORD` | Credenciais raiz do MinIO, repassadas como `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` aos workers e ao MLflow |
 | `POSTGRES_PASSWORD` | Senha do banco do Airflow; deve ser segura para URL (sem `@:/?#%`) |
@@ -87,11 +87,8 @@ uv export --frozen --extra dev --extra services --extra datasets --extra large-d
 | `MLFLOW_TRACKING_URI` | nenhum | `application/readiness.py`, `infrastructure/services.py`, `cli.py` | Servidor MLflow; no `iterative-worker`, ativa a publicação |
 | `MLFLOW_TRACKING_USERNAME`, `MLFLOW_TRACKING_PASSWORD` | nenhum | `application/readiness.py` | Credenciais exigidas por `--services` (senha com 12 ou mais caracteres) |
 | `KAFKA_BOOTSTRAP_SERVERS` | nenhum | `infrastructure/services.py` | Endereço do Kafka no modo `streaming` com `--services` |
-| `S3_ENDPOINT_URL` | nenhum | `infrastructure/services.py`, `scripts/bootstrap_zenml.py` | Endpoint S3 (MinIO) |
+| `S3_ENDPOINT_URL` | nenhum | `infrastructure/services.py` | Endpoint S3 (MinIO) |
 | `BENCH_BUCKET` | `benchmarks` | `infrastructure/services.py` | Bucket de publicação dos relatórios |
-| `ZENML_STORE_URL` | nenhum | `orchestration/zenml_pipeline.py` | Servidor ZenML; obrigatório (HTTP) com `--zenml --services` |
-| `BENCH_ZENML_PROJECT`, `BENCH_ZENML_STACK`, `BENCH_ZENML_ARTIFACT_STORE` | `continual-benchmark`, `benchmark-local-v1`, nenhum | `orchestration/zenml_pipeline.py` | Projeto, stack e armazenamento de artefatos do ZenML |
-| `ZENML_CONFIG_PATH` | nenhum | `orchestration/server.py` | Copiado para um diretório isolado por job |
 | `BENCH_STATE` | `/state/runs` | `orchestration/server.py` e outros | Raiz de estado do servidor de jobs |
 | `BENCH_CONCURRENCY` | `1` | `orchestration/server.py` | Jobs simultâneos por servidor |
 | `BENCH_WORKER_URLS`, `BENCH_SHARED_TRACKING` | nenhum, `false` | `orchestration/worker_pool.py` | Backends do distribuidor e verificação de prontidão compartilhada |
@@ -176,6 +173,6 @@ Além do esquema, `application/runner.py` recusa materializações de eventos ac
 | Capacidade | Classificação | Evidência |
 |---|---|---|
 | Instalação reprodutível por `uv.lock` | Implementado | `uv run --frozen` usado no `Makefile` |
-| Herança `extends` | Validado | `tests/test_config_files.py` |
+| Herança `extends` | Validado | `tests/unit/config/test_config_files.py` |
 | Consistência entre `uv.lock` e `requirements.lock` | Pendente | `requirements.lock` sem `pytest-xdist` e `execnet` |
 | Validação do arquivo de ambiente | Implementado | `scripts/preflight.py`, restrito a um endereço fixo |

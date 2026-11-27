@@ -70,7 +70,7 @@ O erro binário usa o limiar de decisão do perfil de tracking (`p >= c_FP / (c_
 
 | Detector | Estado | Evidência |
 | --- | --- | --- |
-| ADWIN | Validado | Testes de contrato em `tests/test_task_policies.py`; usado nas matrizes INSECTS (`configs/matrices/insects-*.yaml`) e nas políticas `drift` e `drift_adwin` da campanha AWS de 132 unidades (`evidencias/aws-benchmarks/cases.csv`) |
+| ADWIN | Validado | Testes de contrato em `tests/unit/core/test_task_policies.py`; usado nas matrizes INSECTS (`configs/matrices/insects-*.yaml`) e nas políticas `drift` e `drift_adwin` |
 | DDM | Validado | Testes de contrato; política `drift_ddm` da campanha AWS; `configs/runs/incremental.yaml` |
 | EDDM, HDDM-A, HDDM-W, KSWIN | Experimental | Implementados e cobertos por testes de contrato (erro binário, serialização com pickle); KSWIN tem teste de seed e janela. Não há campanha registrada com esses detectores |
 | Page-Hinkley | Experimental | Testes de contrato e teste de detecção de aumento controlado do erro; sem campanha registrada |

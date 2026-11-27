@@ -42,7 +42,7 @@ As respostas valem apenas para os datasets, modelos, protocolos e seeds de cada 
 
 ## Como o sistema está organizado
 
-O núcleo Python em `src/continual_bench` controla todo o ciclo contínuo: ler o fluxo, prever, liberar rótulos, alimentar o detector, decidir a atualização e calcular métricas. Os serviços externos (Kafka, MinIO, MLflow, ZenML, Airflow e os serviços AWS) apenas transportam dados, guardam artefatos, registram métricas ou disparam execuções finitas. A descrição completa está em [Arquitetura](Arquitetura).
+O núcleo Python em `src/continual_bench` controla todo o ciclo contínuo: ler o fluxo, prever, liberar rótulos, alimentar o detector, decidir a atualização e calcular métricas. Os serviços externos (Kafka, MinIO, MLflow, Graylog, Airflow e os serviços AWS) apenas transportam dados, guardam artefatos, registram métricas/logs ou disparam execuções finitas. A descrição completa está em [Arquitetura](Arquitetura).
 
 Há três caminhos de avaliação principais:
 
@@ -64,7 +64,7 @@ Detalhes em [Modelos e políticas](Modelos-e-Politicas).
 | Detectores ADWIN e DDM | Validado por testes e campanha | [Detectores de drift](Detectores-de-Drift) |
 | Detectores EDDM, HDDM-A, HDDM-W, Page-Hinkley e KSWIN | Experimental (somente testes de contrato) | [Detectores de drift](Detectores-de-Drift) |
 | Catálogo de 21 entradas de dados, 17 com carregador por épocas | Validado por testes | [Datasets](Datasets) |
-| Perfil Docker Compose com Airflow, ZenML, MinIO, MLflow e Kafka | Implementado; integração coberta por testes marcados como `services` | [Execução local](Execucao-Local) |
+| Perfil Docker Compose com Airflow, MinIO, MLflow, Kafka e Graylog (opcional) | Implementado; integração coberta por testes marcados como `services` | [Execução local](Execucao-Local) |
 | Perfil AWS com Step Functions, Batch em Fargate Spot, S3, Glue, Athena e MLflow gerenciado | Validado em implantações registradas, com lacunas | [Execução na AWS](Execucao-na-AWS) |
 | Estimativa de custo de infraestrutura por job | Implementado, com simplificações conhecidas | [Custos e recursos](Custos-e-Recursos) |
 | Reconciliação com faturamento observado (CUR 2.0) | Experimental: há código e testes, sem comando que a execute nem evidência registrada | [Custos e recursos](Custos-e-Recursos) |
@@ -74,4 +74,4 @@ A lista completa de lacunas está em [Limitações e trabalhos pendentes](Limita
 
 ## Histórico do projeto
 
-O repositório evoluiu em etapas semanais de uma residência em IA, iniciadas em outubro de 2026. Os resultados arquivados da Semana 10 estão em `evidencias/semana-10/` e a campanha AWS mais recente em `evidencias/aws-benchmarks/`; resultados de etapas anteriores permanecem acessíveis pelo histórico Git. Alguns protocolos antigos foram corrigidos depois, principalmente quanto à disponibilidade temporal de rótulos e à separação entre treino e teste. Por isso, números de protocolos históricos e atuais não devem ser comparados diretamente. Ver [Metodologia experimental](Metodologia-Experimental#protocolos-históricos-e-correções).
+O repositório evoluiu em etapas semanais de uma residência em IA, iniciadas em outubro de 2026. Os relatórios consolidados e figuras dos benchmarks (incluindo CARA/UPF nos 4 streams com INSECTS) ficam em `docs_v2/relatorios/`; pacotes de evidência de etapas anteriores permanecem acessíveis pelo histórico Git. Alguns protocolos antigos foram corrigidos depois, principalmente quanto à disponibilidade temporal de rótulos e à separação entre treino e teste. Por isso, números de protocolos históricos e atuais não devem ser comparados diretamente. Ver [Metodologia experimental](Metodologia-Experimental#protocolos-históricos-e-correções).
