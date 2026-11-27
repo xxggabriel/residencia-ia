@@ -191,6 +191,24 @@ Resources:
         EnableFeatureStore: !Ref EnableFeatureStore
       Tags: [{Key: cb-stack, Value: !Ref Project}, {Key: cb-component, Value: network}]
 
+  InterfaceEndpoints:
+    Type: AWS::CloudFormation::Stack
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Ensure VPC interface endpoints are provisioned for private Fargate Batch tasks.
+    Properties:
+      TemplateURL: modules/interface-endpoints.yaml
+      Parameters:
+        Project: !Ref Project
+        VpcId: !GetAtt Network.Outputs.VpcId
+        EndpointSubnets: !GetAtt Network.Outputs.EndpointSubnets
+        EndpointSecurityGroupId: !GetAtt Network.Outputs.EndpointSecurityGroupId
+        EnableModelRegistry: !Ref EnableModelRegistry
+        EnableMlflowTracking: !Ref EnableMlflowTracking
+        EnableStreaming: !Ref EnableStreaming
+        EnableFeatureStore: !Ref EnableFeatureStore
+      Tags: [{Key: cb-stack, Value: !Ref Project}, {Key: cb-component, Value: interface-endpoints}]
+
   Execution:
     Type: AWS::CloudFormation::Stack
     Properties:

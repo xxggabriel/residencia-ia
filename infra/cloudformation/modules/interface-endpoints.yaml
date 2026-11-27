@@ -113,6 +113,20 @@ Resources:
             Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/${Project}/*"
             Condition: {StringEquals: {aws:PrincipalAccount: !Ref AWS::AccountId}}
 
+  StsEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Allow private workers to call STS for SigV4, IAM, and SageMaker/MLflow auth.
+    Properties:
+      VpcId: !Ref VpcId
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.sts"
+      VpcEndpointType: Interface
+      PrivateDnsEnabled: true
+      SubnetIds: !Ref EndpointSubnets
+      SecurityGroupIds: [!Ref EndpointSecurityGroupId]
+      Tags: [{Key: cb-stack, Value: !Ref Project}, {Key: cb-component, Value: interface-endpoints}]
+
   SageMakerApiEndpoint:
     Type: AWS::EC2::VPCEndpoint
     Metadata:

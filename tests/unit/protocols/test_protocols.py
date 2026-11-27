@@ -246,3 +246,42 @@ def test_upf_and_cara_generic_multiclass_sparse_and_benchmark_reports(tmp_path: 
         assert Path(cara_res.artifacts[key]).exists()
     assert not any(k.endswith((".svg", ".png")) for k in cara_res.artifacts)
     assert not any(k.startswith("paper_comparison") for k in cara_res.artifacts)
+
+
+def test_airlines_parquet_loading(tmp_path):
+    import pandas as pd
+
+    from continual_bench.datasets.streams_unified import load_stream_batches
+
+    rows = []
+    for i in range(40):
+        rows.append(
+            {
+                "event_time": i,
+                "label": i % 2,
+                "Airline": float(i % 3),
+                "Flight": float(100 + (i % 5)),
+                "AirportFrom": float(i % 4),
+                "AirportTo": float((i + 1) % 4),
+                "DayOfWeek": float((i % 7) + 1),
+                "Time": float(10 + i),
+                "Length": float(60 + i),
+            }
+        )
+    pq_path = tmp_path / "prepared.parquet"
+    pd.DataFrame(rows).to_parquet(pq_path, index=False)
+
+    batches = load_stream_batches(
+        StreamDatasetSpec(
+            name="airlines",
+            protocol="cara",
+            source_path=str(pq_path),
+            num_batches=4,
+            offline_batches=1,
+            online_batches=3,
+            seed=41,
+        )
+    )
+    assert len(batches) == 4
+    assert batches[0].X_train.shape[0] > 0
+    assert set(np.unique(batches[0].y_train).tolist()) <= {0, 1}

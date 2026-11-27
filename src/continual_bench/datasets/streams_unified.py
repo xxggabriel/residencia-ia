@@ -312,6 +312,24 @@ def _load_airlines_columns(path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarr
             np.asarray(labels, dtype=np.int64),
         )
 
+    if suffix == ".parquet":
+        import pandas as pd
+
+        df = pd.read_parquet(path)
+        label_col = "Delay" if "Delay" in df.columns else _resolve_target_column(list(df.columns))
+        nominals_cols = [
+            np.asarray([_normalize_cat_str(v) for v in df[c].tolist()], dtype=object)
+            for c in _AIRLINES_NOMINAL
+        ]
+        nominals_arr = (
+            np.column_stack(nominals_cols)
+            if len(df) > 0
+            else np.empty((0, len(_AIRLINES_NOMINAL)), dtype=object)
+        )
+        numerics_arr = _sanitized_float64(df[list(_AIRLINES_NUMERIC)].to_numpy(dtype=np.float64))
+        labels_arr = _encode_target_labels(df[label_col].to_numpy())
+        return nominals_arr, numerics_arr, labels_arr
+
     raise ValueError(f"Unsupported airlines file format: {path.suffix}")
 
 
