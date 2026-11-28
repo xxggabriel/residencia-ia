@@ -2,26 +2,43 @@ name: cara-insects-abrupt
 protocol: cara
 dataset:
   name: insects_abrupt_imbalanced
-  protocol: cara
-  num_batches: 100
-  offline_batches: 25
-  online_batches: 75
-  split_ratio: 0.9
-  query_ratio: 0.1
+  protocol: upf
+  # O artigo não inclui INSECTS. Mantém o tamanho de lote local.
+  batch_size: 10000
+  num_batches: 35
+  offline_batches: 7
+  online_batches: 8
+  # Holdout por lote adotado no benchmark local.
+  split_ratio: 0.8
 model:
-  name: random_forest
+  name: xgboost
   params:
-    n_estimators: 100
-    n_jobs: 2
-seeds: [0, 1, 2, 3, 4]
+    eta: 0.3
+    # A tarefa INSECTS é multiclasse.
+    objective: "multi:softprob"
+    num_boost_round: 100
+    nthread: 2
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 max_workers: 5
 policies:
+  - upf
   - cara
   - cara_cumulative
   - cara_periodic
+  - oracle
+  - adwin_5
+  - adwin_50
+  - fhddm_5
+  - fhddm_50
+  - kswin_5
+  - kswin_50
   - oracle_staleness
   - frozen
   - markov
   - adwin
   - ddm
-staleness_mode: relative
+staleness_mode: absolute
+upf_delta: 0.95
+# Número de amostras de Monte Carlo adotado no benchmark local.
+upf_mc_samples: 100
+# A grade de 10 valores de alpha é calibrada na referência rotulada dos lotes offline.

@@ -45,9 +45,7 @@ def _align_class_proba(proba: np.ndarray, classes: np.ndarray) -> np.ndarray:
     classes_arr = np.asarray(classes)
     if _is_nonneg_int_classes(classes_arr):
         width = max(2, int(classes_arr.max()) + 1)
-        if proba.shape[1] == width and np.array_equal(
-            classes_arr, np.arange(width, dtype=classes_arr.dtype)
-        ):
+        if proba.shape[1] == width and np.array_equal(classes_arr, np.arange(width, dtype=classes_arr.dtype)):
             return proba
         out = np.zeros((proba.shape[0], width), dtype=np.float64)
         out[:, classes_arr.astype(np.int64)] = proba
@@ -173,7 +171,22 @@ class XGBoostAdapter:
         if self._booster is None:
             raise RuntimeError("XGBoostAdapter must be fitted before calling predict_proba")
 
-        preds = self._raw_predict(X)
+        return self._aligned_probabilities(self._raw_predict(X), n_rows)
+
+    def round_probabilities(self, X: Any):
+        """Yield the predictions of each boosting prefix of a fitted tree model."""
+        import xgboost as xgb
+
+        if self._single_class is not None:
+            return  # No trees were trained.
+        if self._booster is None:
+            raise RuntimeError("XGBoostAdapter must be fitted before calling round_probabilities")
+        matrix = xgb.DMatrix(X)
+        for step in range(1, self._booster.num_boosted_rounds() + 1):
+            raw = self._booster.predict(matrix, iteration_range=(0, step))
+            yield step, self._aligned_probabilities(np.asarray(raw, dtype=np.float64), X.shape[0])
+
+    def _aligned_probabilities(self, preds: np.ndarray, n_rows: int) -> np.ndarray:
         if not self._is_multiclass:
             if preds.ndim == 1:
                 return np.column_stack([1.0 - preds, preds])
@@ -324,8 +337,6 @@ def register_model_adapter(name: str, cls: type | Callable[..., ModelAdapter]) -
 def build_model_adapter(config: ModelConfig) -> ModelAdapter:
     """Instantiate a ModelAdapter from a ``ModelConfig``."""
     if config.name not in MODEL_ADAPTERS:
-        raise ValueError(
-            f"unknown model adapter {config.name!r}; available={sorted(MODEL_ADAPTERS)}"
-        )
+        raise ValueError(f"unknown model adapter {config.name!r}; available={sorted(MODEL_ADAPTERS)}")
     factory = MODEL_ADAPTERS[config.name]
     return factory(params=dict(config.params), seed=config.seed)

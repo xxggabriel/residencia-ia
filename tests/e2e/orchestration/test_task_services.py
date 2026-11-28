@@ -109,9 +109,7 @@ def test_task_evaluation_real_service_evidence(tmp_path, monkeypatch, source, mo
 
     loaded_receipt = json.loads((directory / "receipt.json").read_text())
     for name in ("events.jsonl", "manifest.json", "report.json", "checkpoint.bin"):
-        raw = fake_s3.client.get_object(Bucket=fake_s3.bucket, Key=f"{cfg.identity()}/{name}")[
-            "Body"
-        ].read()
+        raw = fake_s3.client.get_object(Bucket=fake_s3.bucket, Key=f"{cfg.identity()}/{name}")["Body"].read()
         assert hashlib.sha256(raw).digest() == hashlib.sha256((directory / name).read_bytes()).digest()
 
     mlflow = MlflowClient()

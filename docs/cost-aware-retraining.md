@@ -266,6 +266,55 @@ dessa grade de 0 a 1 descreve a comparação local. Compare cada política com o
 objetivo, dataset e temporização. O benchmark referenciado na Tabela 1 do UPF usa o comando da seção anterior,
 com lotes de 3.000 linhas e grade de 0 a 0,7 em Airlines.
 
+### Campanhas por YAML com `protocol: upf`
+
+No comando `continual-bench benchmark`, o holdout de cada lote é reservado para a
+pontuação. O UPF observa erros de modelos de lotes anteriores em uma amostra rotulada do treino.
+As variantes CARA e Markov usam essa referência de treino com atributos das consultas sem
+rótulos. Os detectores consultam erros na partição de treino do lote. O Oracle de erro é
+retrospectivo e usa a matriz de teste como referência. Quando a grade de preços é dinâmica,
+ela é calibrada pelos erros da referência de treino **offline**, com implantação no lote seguinte
+para estimar o limite. As grades publicadas de Electricity e Airlines continuam disponíveis.
+
+Os CSVs, Parquets e o MLflow, quando configurado, registram acurácia, F1 macro e ponderado,
+precisão macro e recall macro. As métricas de classificação são calculadas por lote sobre
+o conjunto de classes da execução, com zero para divisões indefinidas, e depois promediadas
+entre lotes. Cada ponto da grade tem métricas por política e seed. Os regimes nomeados também
+têm trajetórias por lote. Os eventos de retreino registram as amostras da partição usada no ajuste.
+
+## Piloto multiclasse INSECTS em ordem de chegada
+
+O [piloto INSECTS](../configs/campaigns/insects-pilot.yaml) usa os quatro perfis de campanha
+como referência para um replay pareado por variante. As 16 políticas usam os mesmos
+candidatos XGBoost (`multi:softprob`, `eta=0.3`, 100 rodadas) e a mesma seed 0.
+O replay mantém a ordem publicada dos CSVs e inclui o último bloco parcial.
+
+```sh
+continual-bench insects-pilot configs/campaigns/insects-pilot.yaml --dry-run
+continual-bench insects-pilot configs/campaigns/insects-pilot.yaml --output-dir state/insects-pilot
+```
+
+Os CSVs originais podem ser localizados pelo cache de datasets ou pelo diretório `BENCH_DATASETS`.
+Após sete blocos iniciais, a política decide a cada 10.000 eventos. Um retreino passa a servir no
+bloco seguinte. A janela móvel reúne até 10.000 exemplos com rótulos liberados e usa os 20%
+mais recentes para validação de cada candidato. O atraso simulado de rótulos é de três eventos.
+Uma de cada 20 linhas é reservada para avaliação, fora do ajuste e das decisões operacionais.
+`oracle` e `oracle_staleness` são referências retrospectivas e usam a matriz futura.
+
+Cada dataset gera CSVs e um `metadata.json` com a configuração resolvida e o hash dos dados.
+
+| Arquivo | Conteúdo |
+|---|---|
+| `candidate_round_metrics.csv` | Log loss, Brier, acurácia, erro, F1 macro e ponderado, precisão e recall macro por rodada em treino e validação |
+| `window_metrics.csv` | Métricas preditivas a cada 1.000 eventos, ROC AUC e average precision macro OvR para classes avaliáveis e versão do modelo em serviço |
+| `confusion_matrices.csv` | Contagens e percentuais por classe real e por classe predita em cada janela |
+| `retention.csv` | Desempenho em amostras fixas por regime e queda de acurácia e F1 macro frente ao melhor valor anterior da política |
+| `candidate_training.csv` e `retrain_events.csv` | Corte de rótulos, tamanho das partições, tempo de ajuste e início da implantação |
+| `summary.csv` e `price_grid.csv` | Métricas de aprendizagem contínua, custo, retreinos e qualidade por preço |
+
+As séries por janela, confusão e retenção são exportadas para os regimes de preço baixo e alto.
+A pontuação por janela é retrospectiva e inclui os rótulos que chegam após o fechamento do bloco.
+
 ## Benchmark do CARA com o protocolo dos autores
 
 O benchmark em `scripts/replicate_cara.py` segue o repositório fornecido com o artigo, revisão

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from continual_bench.backends.base import ExecutionBackend
+from continual_bench.models.classification_metrics import LABEL_METRICS
 from continual_bench.protocols.base import ProtocolResult
 
 _PALETTE = (
@@ -283,9 +284,7 @@ def generate_campaign_report(
     artifacts["benchmark_summary.csv"] = backend.write_text(
         _rel("benchmark_summary.csv"), _rows_to_csv(summary_rows)
     )
-    artifacts["benchmark_summary.json"] = backend.write_json(
-        _rel("benchmark_summary.json"), summary_rows
-    )
+    artifacts["benchmark_summary.json"] = backend.write_json(_rel("benchmark_summary.json"), summary_rows)
 
     md_lines = [
         f"# Benchmark Summary ({result.protocol} / {result.dataset})",
@@ -312,14 +311,10 @@ def generate_campaign_report(
             md_lines.append("| Policy | Mean | Std | Seeds |")
             md_lines.append("| --- | --- | --- | --- |")
             for row in sorted(grouped[regime_name][metric_name], key=lambda r: r["policy"]):
-                md_lines.append(
-                    f"| {row['policy']} | {row['mean']} | {row['std']} | {row['n_seeds']} |"
-                )
+                md_lines.append(f"| {row['policy']} | {row['mean']} | {row['std']} | {row['n_seeds']} |")
             md_lines.append("")
 
-    artifacts["benchmark_summary.md"] = backend.write_text(
-        _rel("benchmark_summary.md"), "\n".join(md_lines)
-    )
+    artifacts["benchmark_summary.md"] = backend.write_text(_rel("benchmark_summary.md"), "\n".join(md_lines))
 
     if generate_plots:
         by_metric: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -430,9 +425,7 @@ def compare_with_published_reference(
     artifacts["paper_comparison.csv"] = backend.write_text(
         _rel("paper_comparison.csv"), _rows_to_csv(comparison_rows)
     )
-    artifacts["paper_comparison.json"] = backend.write_json(
-        _rel("paper_comparison.json"), comparison_rows
-    )
+    artifacts["paper_comparison.json"] = backend.write_json(_rel("paper_comparison.json"), comparison_rows)
 
     md_lines = [
         f"# Paper Comparison ({paper_id} / {canonical_ds})",
@@ -492,6 +485,7 @@ def generate_notebook_artifacts(
 
     # 1. Protocol curves across price_grid (kappa / alpha) compatible with notebooks/
     grid_param = "kappa" if proto == "cara" else "alpha"
+    grid_metrics = ("strategy_cost", "cost", "strategy_scpe", "average_accuracy", "retrains", *LABEL_METRICS)
     grid_by_pol: dict[str, dict[float, dict[str, list[float]]]] = defaultdict(
         lambda: defaultdict(lambda: defaultdict(list))
     )
@@ -503,20 +497,18 @@ def generate_notebook_artifacts(
         if not pol or gval is None:
             continue
         gfloat = round(float(gval), 8)
-        for mkey in ("strategy_cost", "cost", "strategy_scpe", "average_accuracy", "retrains"):
+        for mkey in grid_metrics:
             if mkey in row and row[mkey] is not None:
                 grid_by_pol[pol][gfloat][mkey].append(float(row[mkey]))
 
     policies_curves: dict[str, Any] = {}
-    grid_values_union: list[float] = sorted(
-        {gv for pol_map in grid_by_pol.values() for gv in pol_map}
-    )
+    grid_values_union: list[float] = sorted({gv for pol_map in grid_by_pol.values() for gv in pol_map})
     for pol, pol_map in grid_by_pol.items():
         series: dict[str, list[float]] = defaultdict(list)
         stds: dict[str, list[float]] = defaultdict(list)
         for gv in grid_values_union:
             metrics_map = pol_map.get(gv, {})
-            for mkey in ("strategy_cost", "cost", "strategy_scpe", "average_accuracy", "retrains"):
+            for mkey in grid_metrics:
                 vals = metrics_map.get(mkey, [])
                 if vals:
                     series[mkey].append(float(np.mean(vals)))
@@ -544,25 +536,23 @@ def generate_notebook_artifacts(
 
     # 2. Mean batch trajectories per policy (for notebook trajectory figures)
     if batch_rows:
-        traj_by_pol: dict[str, dict[int, dict[str, list[float]]]] = defaultdict(
-            lambda: defaultdict(lambda: defaultdict(list))
-        )
+        trajectories = defaultdict(lambda: defaultdict(lambda: defaultdict(lambda: defaultdict(list))))
         for brow in batch_rows:
             pol = str(brow.get("policy", ""))
+            regime = str(brow.get("regime", "default"))
             b_idx = brow.get("batch_index")
             if not pol or b_idx is None:
                 continue
             b_int = int(b_idx)
-            for mkey in ("accuracy", "error", "staleness", "cumulative_cost"):
+            series = trajectories[regime][pol][b_int]
+            for mkey in ("accuracy", "error", "staleness", "cumulative_cost", *LABEL_METRICS):
                 if mkey in brow and brow[mkey] is not None:
-                    traj_by_pol[pol][b_int][mkey].append(float(brow[mkey]))
+                    series[mkey].append(float(brow[mkey]))
             if "retrain_decision" in brow:
-                traj_by_pol[pol][b_int]["retrain_rate"].append(1.0 if brow["retrain_decision"] else 0.0)
+                series["retrain_rate"].append(1.0 if brow["retrain_decision"] else 0.0)
 
-        traj_payload = {
-            "dataset": canonical_ds,
-            "protocol": proto,
-            "policies": {
+        by_regime = {
+            regime: {
                 pol: [
                     {
                         "batch_index": b_int,
@@ -571,17 +561,21 @@ def generate_notebook_artifacts(
                     for b_int, m_map in sorted(b_map.items())
                 ]
                 for pol, b_map in sorted(traj_by_pol.items())
-            },
+            }
+            for regime, traj_by_pol in trajectories.items()
+        }
+        traj_payload = {
+            "dataset": canonical_ds,
+            "protocol": proto,
+            "policies": next(iter(by_regime.values()), {}),
+            "regimes": by_regime,
         }
         artifacts["notebook_trajectories.json"] = backend.write_json(
             _rel("notebook_trajectories.json"), traj_payload
         )
 
     # 3. Ready-to-use Markdown table for docs_v2/relatorios/
-    comp_index = {
-        (str(r["policy"]), str(r["metric"]), str(r["regime"])): r
-        for r in (comparison_rows or [])
-    }
+    comp_index = {(str(r["policy"]), str(r["metric"]), str(r["regime"])): r for r in (comparison_rows or [])}
     md_lines = [
         f"# Relatório Consolidado — {proto.upper()} / {canonical_ds}",
         "",

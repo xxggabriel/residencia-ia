@@ -95,9 +95,7 @@ class FakeMlflowClient:
             ),
             inputs=SimpleNamespace(
                 dataset_inputs=[
-                    SimpleNamespace(
-                        dataset=SimpleNamespace(name=dataset_name, digest=dataset_digest)
-                    )
+                    SimpleNamespace(dataset=SimpleNamespace(name=dataset_name, digest=dataset_digest))
                 ]
             ),
         )

@@ -294,8 +294,7 @@ def test_mlflow_hierarchy_experiments_policies_and_retrains(tmp_path: Path) -> N
     # Plot and checkpoint excluded from MLflow artifacts
     assert fake_client.artifacts[campaign_run_id] == ["benchmark_summary.json"]
     assert any(
-        k == "system/cpu_utilization_percentage"
-        for k, _, _ in fake_client.runs[campaign_run_id]["metrics"]
+        k == "system/cpu_utilization_percentage" for k, _, _ in fake_client.runs[campaign_run_id]["metrics"]
     )
 
 
@@ -352,8 +351,10 @@ def test_end_only_artifact_flush_and_no_plots_or_checkpoints(
         "configs/campaigns/cara-airlines.yaml",
         "configs/campaigns/cara-insects-abrupt.yaml",
         "configs/campaigns/cara-insects-reoccurring.yaml",
-        "configs/campaigns/upf-electricity.yaml",
-        "configs/campaigns/upf-airlines.yaml",
+        "configs/campaigns/baseline-paper-when-to-retrain-upf-electricity.yaml",
+        "configs/campaigns/baseline-paper-when-to-retrain-cara-electricity.yaml",
+        "configs/campaigns/baseline-paper-when-to-retrain-upf-airlines.yaml",
+        "configs/campaigns/baseline-paper-when-to-retrain-cara-airlines.yaml",
         "configs/campaigns/upf-insects-abrupt.yaml",
         "configs/campaigns/upf-insects-reoccurring.yaml",
     ],
@@ -453,6 +454,14 @@ def test_campaign_tracking_is_incremental(
         assert {r.info.status for r in seeds} == {"FINISHED"}
         for run in seeds:
             assert "summary/average_accuracy" in run.data.metrics
+            if protocol_name == "upf":
+                assert {
+                    "summary/f1_macro",
+                    "cost_sensitivity/f1_weighted",
+                    "regimes/high/precision_macro",
+                    "prequential/batches/recall_macro",
+                    "prequential/regimes/high/batches/f1_macro",
+                } <= set(run.data.metrics)
             assert {"seed_summary.json", "seed_timeline.csv", "seed_regimes.csv"} <= {
                 a.path for a in client.list_artifacts(run.info.run_id)
             }
@@ -495,15 +504,14 @@ def test_campaign_tracking_is_incremental(
     assert client.get_run(receipt["campaign_run_id"]).info.status == "FINISHED"
 
 
-def test_matrix_failure_closes_active_runs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_matrix_failure_closes_active_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from continual_bench.protocols.cara import CaraProtocol
     from continual_bench.tracking import mlflow_publisher
 
     client = _FakeMlflowClient()
     monkeypatch.setattr(
-        mlflow_publisher, "_resolve_tracking_adapter",
+        mlflow_publisher,
+        "_resolve_tracking_adapter",
         lambda uri: (client, mlflow_publisher.MlflowClientBackend(client)),
     )
     monkeypatch.setitem(_STREAM_SOURCES, "electricity", _synth_binary_stream)
@@ -524,6 +532,7 @@ def test_matrix_failure_closes_active_runs(
     monkeypatch.setattr(CaraProtocol, "build_seed_matrix", fail)
     with pytest.raises(RuntimeError, match="matrix error"):
         run_campaign(cfg, env_name="local")
-    assert {
-        r["tags"]["cb-hierarchy-level"]: r["status"] for r in client.runs.values()
-    } == {"campaign": "FAILED", "matrix": "FAILED"}
+    assert {r["tags"]["cb-hierarchy-level"]: r["status"] for r in client.runs.values()} == {
+        "campaign": "FAILED",
+        "matrix": "FAILED",
+    }

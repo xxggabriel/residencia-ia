@@ -14,11 +14,7 @@ HTTP_DEPENDENCIES = {
 
 def require_dependencies(opener=None, *, include_worker: bool = True):
     failures = []
-    deps = {
-        k: v
-        for k, v in HTTP_DEPENDENCIES.items()
-        if include_worker or k != "worker"
-    }
+    deps = {k: v for k, v in HTTP_DEPENDENCIES.items() if include_worker or k != "worker"}
     for name, url in deps.items():
         try:
             with (opener or urllib.request.urlopen)(url, timeout=4) as response:

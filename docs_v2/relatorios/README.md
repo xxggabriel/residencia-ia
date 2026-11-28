@@ -1,57 +1,85 @@
-# Relatórios da Campanha Experimental na AWS
+# Relatórios de benchmarks — políticas de retreinamento em quatro fluxos
 
-Este diretório reúne os relatórios técnicos da campanha experimental de avaliação de políticas de retreinamento em fluxos de dados (*data streams*), conduzida exclusivamente com base nas evidências auditadas da campanha na AWS. A análise combina os agregados verificados de [evidencias/aws-benchmarks/](../../evidencias/aws-benchmarks/README.md) com a fonte complementar organizada em [evidencias/aws-benchmarks-v2/](../../evidencias/aws-benchmarks-v2/README.md) (extrações diretas do Amazon Athena e extrações estruturadas dos 132 arquivos `report.json` do Amazon S3).
+Este conjunto de relatórios compara **políticas de retreinamento**, **detectores de drift**, **custos** e **qualidade preditiva** nas oito campanhas registradas em `evidencias/homelab/`. Os dois protocolos de avaliação, **CARA** (*Cost-aware retraining for machine learning*, 2024) e **UPF** (*When to retrain a machine learning model*, 2025), foram aplicados a quatro fluxos de dados reais: **Electricity**, **Airlines**, **INSECTS abrupto** e **INSECTS recorrente**. Cada campanha tem três seeds (41, 42 e 43).
 
-## Síntese Executiva da Campanha
+A pergunta central é: **quando vale a pena retreinar um modelo em produção, sabendo que retreinar custa e que o modelo envelhece?** Cada política é avaliada pelo custo total que gera (erros + preço pago por retreino) ao longo de uma grade de preços e comparada a um **Oracle** retrospectivo, que conhece o futuro e define o menor custo possível.
 
-A campanha na AWS avaliou políticas de adaptação e retreinamento em fluxo contínuo com o modelo `xgboost`, na revisão de código `f1092ee0232a6d16504b3a2211a037c41a02068a` (SHA-256 do código científico: `23997ee3d2f3048c2e726bb9bae97faaf034eab84638d5b643c4de614ecebe4c`, imagem de execução `sha256:4d9ed4a81942d8c2947683d1e8816bc64c623f458404d7580da82d71be362c93`).
+Os relatórios são organizados por **tema**, e em cada tema os dois protocolos aparecem lado a lado. Para isso, três métricas normalizadas são calculadas da mesma forma nos dois protocolos (ver [relatório 1](01-Desenho-Experimental-e-Metricas.md#métricas-comuns-aos-dois-protocolos)):
 
-| Dimensão da campanha | Valor verificado | Observação |
-|---|---:|---|
-| Streams integrais | 4 | `electricity`, `airlines`, `insects_abrupt_imbalanced`, `insects_incremental_abrupt_reoccurring_imbalanced` |
-| Políticas avaliadas | 11 | `frozen`, `drift`, `drift_adwin`, `drift_ddm`, `incremental`, `periodic`, `cara`, `cara_cumulative`, `cara_periodic`, `upf`, `oracle` |
-| Seeds computacionais | 3 | `42`, `43`, `44` |
-| Unidades científicas | 132 | Matriz completa 4 x 11 x 3 (`succeeded_jobs = 132`, 132 arquivos `report.json` no S3) |
-| Tentativas operacionais | 133 | Inclui 1 retomada de publicação de métricas (`historical_failed_publication_attempts_recovered = 1`), sem novo treinamento |
-| Observações consumidas nas fontes | 1.392.014 | Soma de `source_rows` dos 4 streams |
-| Registros de predição comparados | 27.561.666 | Total consolidado na comparação |
-| Fatos métricos analíticos | 23.121 | Distribuídos em 188 combinações de partição e métrica |
-| Registros de ajuste no inventário | 2.265 | 1.161 ajustes físicos (116.100 rodadas de boosting) e 1.104 reutilizações de evidência |
-| Grade de recursos | 6.336 células | 6.168 fatos observados e 168 ausências explícitas preservadas como `NULL` |
+| Métrica comum | Pergunta que responde |
+|---|---|
+| **Excesso de custo sobre o Oracle** | Quanto a política gasta a mais que o melhor cronograma possível? |
+| **Acurácia média** | Quão bem o modelo implantado acerta? |
+| **Taxa de retreino** | Em que fração dos lotes online a política retreina? |
 
-## Fontes de Dados e Regras Metodológicas
+## Panorama em uma figura
 
-As análises desta série integram três camadas complementares da mesma campanha na AWS:
+![Painel geral de excesso de custo](figuras/00-visao-geral/painel-excesso-de-custo.svg)
 
-- **Agregados auditados em disco (`evidencias/aws-benchmarks/`)**: tabelas consolidadas derivadas de consultas Athena validadas (`policy-summary.csv`, `quality-summary.csv`, `windows-summary.csv`, `holdout-summary.csv`, `resources-summary.csv`, `training-inventory.csv` e `papers/`).
-- **Fonte complementar organizada (`evidencias/aws-benchmarks-v2/`)**: extrações diretas e versionadas com checksum (`SHA256SUMS`) do Amazon Athena (`athena/f109_model_versions.csv`, `athena/f109_cost_estimates.csv`, `athena/f109_runs_uris.csv`) e séries extraídas dos 132 arquivos `report.json` e artefatos no Amazon S3 (`s3-reports/alarms_by_run.csv`, `s3-reports/windows_full_28blocks.csv`, `s3-reports/retention_summary.csv`, `s3-reports/confusion_matrices.csv`, `s3-reports/class_metrics.csv`, `s3-reports/retraining_decisions.json` e `s3-reports/retraining_matrices/`).
+## Principais conclusões
 
-A leitura e a interpretação dos resultados obedecem às seguintes regras de integridade científica:
+1. **CARA-T e CARA-CT são as políticas mais robustas.** Têm o menor custo médio entre as 14 políticas implantáveis (posição média normalizada de 0,18, em que 0 significa ser sempre a melhor). Cada uma fica entre as três mais baratas em sete das oito campanhas: CARA-T só fica de fora em INSECTS recorrente e CARA-CT em Electricity, ambos no protocolo CARA.
+2. **Nenhuma política vence em todas as campanhas.** O menor custo fica com CARA-CT em 3 campanhas, CARA-T em 2, UPF em 2 e Markov em 1. O UPF é o melhor do protocolo UPF em Airlines (0,9% acima do Oracle) e em Electricity (9,7%), mas tem a pior acurácia média do conjunto.
+3. **Detectores de drift compram acurácia com custo.** ADWIN tem a maior acurácia em todos os fluxos do protocolo CARA, e os detectores mais sensíveis (KSWIN, FHDDM, ADWIN δ=0,50) lideram em acurácia no UPF. Mas **nenhuma das oito configurações de detector, em nenhuma das oito campanhas, tem custo médio menor que a melhor política sensível a custo**: pagam de 1,05× a 3,7× o custo dela.
+4. **Detectores erram para os dois lados.** Como a frequência de alarmes não depende do preço, retreinam pouco quando retreinar é barato e demais quando é caro. No CARA, ADWIN fica 189% acima do Oracle no regime barato de Airlines e 925% acima no regime caro de INSECTS recorrente.
+5. **O preço do retreino reordena as políticas.** No regime barato do UPF, os detectores ficam de 3% a 21% acima do Oracle (exceto ADWIN δ=0,05 em Electricity, 43%) e o UPF de 4% a 40%. No regime caro, UPF, CARA-T e CARA-CT ficam no máximo 4% acima do Oracle, enquanto os detectores chegam a 105%.
+6. **Retreinar nem sempre ajuda.** Em INSECTS recorrente, os conceitos antigos voltam. No protocolo CARA, o Congelado (3,8%) e Markov (2,1%) ficam quase no nível do Oracle, enquanto as variantes CARA, que retreinam durante quedas transitórias, ficam de 75% a 92% acima dele.
+7. **A obsolescência estimada prevê o erro nos dois protocolos.** A correlação de Spearman entre a obsolescência estimada do modelo implantado e o erro observado vai de 0,62 a 0,98. É esse sinal que torna as políticas sensíveis a custo competitivas.
+8. **A ordem das políticas publicada nos artigos se mantém** (Spearman de 0,90 a 1,00), com diferença relativa mediana de 6% a 7%.
 
-1. **Separação estrita de denominadores e escopos (`metric_scope`)**:
-   - A comparação principal ocorre na coorte comum pós-calibração (`common_postcalibration`), compartilhada por todas as políticas e seeds de cada stream, excluindo o prefixo de treino inicial, a calibração e o holdout.
-   - Os diagnósticos de `holdout` (sufixo final `source_rows - holdout_start`), as métricas de avaliação contínua, as séries de 16 janelas alinhadas (`windows-summary.csv`) e os 28 blocos completos dos `report.json` possuem denominadores e escopos próprios. Nunca devem ser misturados com `common_postcalibration`, e a média aritmética de janelas ou blocos não substitui a métrica calculada sobre toda a coorte comum.
-2. **Não agregação entre streams distintos**:
-   - Os quatro streams não formam uma única população de teste; portanto, não se produz ranking único agregado entre datasets.
-3. **Interpretação de variância entre seeds (`sd_ddof = 1`)**:
-   - Os desvios-padrão reportados (`sample_sd`) são amostrais (`ddof=1`) entre três repetições computacionais (seeds `42`, `43`, `44`).
-   - Barras de erro e valores de `sample_sd = 0` indicam estabilidade determinística da execução sob a mesma ordem de stream, e não constituem intervalos de confiança populacionais nem prova de generalização estatística.
-4. **Preservação de ausências (`NULL`) e métricas específicas**:
-   - Células ausentes permanecem `NULL` (nunca imputadas como zero). Em recursos, os 168 casos com `source_fact_present=False` permanecem explícitos.
-   - `pr_auc` corresponde à precisão média (*average precision*) não interpolada em histogramas uniformes de 4.096 bins; `brier` e `brier_half_sum` equivalem no caso binário a `mean((y - p_1)^2)`.
-   - `train_seconds` acompanha ajustes lógicos promovidos, enquanto `actual_total_fit_seconds` acompanha o trabalho físico da unidade (com `materialization_train_seconds` contido no total físico).
-5. **Separação entre a campanha na AWS e os artigos de referência**:
-   - Os valores publicados nos artigos base (`evidencias/aws-benchmarks/papers/`) possuem protocolos distintos (110 fatos de referência e 74 pares históricos) e não são agrupados numericamente com a campanha na AWS (`numerically_pooled_with_papers = false`), impedindo alegações de reprodução equivalente ou superioridade causal direta.
+![Perfil das políticas](figuras/00-visao-geral/perfil-das-politicas.svg)
 
-## Índice de Relatórios
+## Índice
 
-1. [01-Desempenho-Preditivo-e-Holdout.md](01-Desempenho-Preditivo-e-Holdout.md): Análise de qualidade preditiva na coorte comum pós-calibração (`macro_f1`, `pr_auc`, `balanced_accuracy`, `log_loss`, `brier`), calibração probabilística, dinâmica temporal nas 16 janelas alinhadas, evolução ao longo dos 28 blocos completos dos `report.json` frente ao modelo `frozen` e contraste com o diagnóstico de `holdout`.
-2. [02-Deteccao-de-Drift-e-Retreinamentos.md](02-Deteccao-de-Drift-e-Retreinamentos.md): Análise de alarmes de drift, contagem de retreinamentos, promoção e materialização de versões na campanha na AWS.
-3. [03-Esquecimento-e-Retencao.md](03-Esquecimento-e-Retencao.md): Análise de retenção de desempenho, estabilidade entre transições de conceito e compromisso plasticidade-estabilidade sob as políticas avaliadas na campanha na AWS.
-4. [04-Recursos-Retreinamentos-e-Custos.md](04-Recursos-Retreinamentos-e-Custos.md): Análise de tempo de treinamento lógico e físico, uso de memória, inventário de ajustes e materializações, reutilização na família CARA e custos operacionais na AWS (`continual_bench.cost_estimates`).
-5. [05-Comparacao-com-Papers-Base.md](05-Comparacao-com-Papers-Base.md): Contextualização dos resultados com os artigos base (CARA e UPF) a partir de `evidencias/aws-benchmarks/papers/` e `evidencias/aws-benchmarks/metrics-by-seed.csv`, documentando diferenças metodológicas, limites de comparabilidade e o cotejo descritivo entre os valores publicados e a campanha na AWS.
-6. [06-Matrizes-de-Confusao-e-Analise-por-Classe.md](06-Matrizes-de-Confusao-e-Analise-por-Classe.md): Análise de matrizes de confusão e métricas por classe (precisão, revocação, F1 e suporte) nos escopos de fluxo contínuo e holdout a partir de `evidencias/aws-benchmarks-v2/s3-reports/`.
-7. [07-Analise-por-Regimes-e-Matrizes-de-Decisao.md](07-Analise-por-Regimes-e-Matrizes-de-Decisao.md): Análise por regimes operacionais com mapas de calor e matrizes de decisão (`M6..M14`) para seleção de políticas de retreinamento na campanha na AWS, baseada exclusivamente em `evidencias/aws-benchmarks-v2/`.
-8. [08-Evolucao-por-Lote-e-Posicao-no-Fluxo.md](08-Evolucao-por-Lote-e-Posicao-no-Fluxo.md): Evolução por lote com intervalos de confiança de Wilson de 95% para os modelos candidatos (`M7..M23`) frente à trajetória do modelo em uso (`Em uso`) e mapas espaciais de acurácia, alarmes e atualizações por posição no fluxo (`INSECTS`), baseados exclusivamente em `evidencias/aws-benchmarks-v2/`.
-9. [09-Benchmarks-Metodologia-Artigos.md](09-Benchmarks-Metodologia-Artigos.md): Validação metodológica atualizada (CARA 2024 e UPF 2025 com `scikit-multiflow 0.5.3` e `BENCH_SAVE_MODEL_CHECKPOINTS=false`) reproduzindo `electricity` e `airlines` e estendendo ambos os protocolos para as duas versões do `INSECTS` (`insects_abrupt_imbalanced` e `insects_incremental_abrupt_reoccurring_imbalanced`) no homelab.
-9. [09-Benchmarks-Metodologia-Artigos.md](09-Benchmarks-Metodologia-Artigos.md): Relatório com a **metodologia atualizada dos artigos CARA (2024) e UPF (2025)** aplicada integralmente aos dois datasets base (`electricity` e `airlines`) e às duas versões do **INSECTS** (`insects_abrupt_imbalanced` e `insects_incremental_abrupt_reoccurring_imbalanced`), executada no homelab com pipeline desacoplado e `scikit-multiflow==0.5.3` (sem checkpoints em disco).
+| # | Relatório | Pergunta |
+|---|---|---|
+| 1 | [Desenho experimental e métricas](01-Desenho-Experimental-e-Metricas.md) | O que foi executado, como as políticas decidem e como os protocolos se tornam comparáveis |
+| 2 | [Custo total](02-Custo-Total.md) | Qual política gasta menos e quão longe fica do Oracle |
+| 3 | [Qualidade preditiva](03-Qualidade-Preditiva.md) | Qual política acerta mais e quanto isso custa |
+| 4 | [Retreinamentos e esforço computacional](04-Retreinamentos-e-Esforco.md) | Quantas vezes cada política retreina e quanto tempo de treino consome |
+| 5 | [Detecção de drift](05-Deteccao-de-Drift.md) | Os detectores são bons gatilhos de retreino? |
+| 6 | [Preço do retreino e regimes](06-Preco-do-Retreino-e-Regimes.md) | Como a ordem das políticas muda quando retreinar fica barato ou caro |
+| 7 | [Evolução temporal e obsolescência](07-Evolucao-Temporal-e-Obsolescencia.md) | O que acontece lote a lote e se a obsolescência antecipa o erro |
+| 8 | [Comparação com os artigos de referência](08-Comparacao-com-Artigos.md) | Os resultados concordam com os publicados? |
+| 9 | [Síntese, recomendações e limitações](09-Sintese-e-Recomendacoes.md) | Qual política usar em cada cenário e o que os dados não permitem afirmar |
+
+## Tabela-resumo
+
+As três políticas com menor excesso de custo sobre o Oracle, por campanha (Oracle excluído):
+
+| Fluxo | Protocolo CARA | Protocolo UPF |
+|---|---|---|
+| Electricity | **CARA-T** 7,8% · Markov 16,3% · Congelado 22,7% | **UPF** 9,7% · CARA-T / CARA-CT 9,9% · CARA-P 21,0% |
+| Airlines | **CARA-CT** 4,7% · CARA-P 5,1% · CARA-T 5,2% | **UPF** 0,9% · CARA-T 5,7% · CARA-CT 6,5% |
+| INSECTS abrupto | **CARA-T** 19,8% · CARA-CT 20,3% · CARA-P 34,8% | **CARA-CT** 11,5% · CARA-T 12,0% · UPF 17,1% |
+| INSECTS recorrente | **Markov** 2,1% · Congelado 3,8% · CARA-CT 75,1% | **CARA-CT** 5,1% · CARA-T 5,6% · FHDDM δ=0,05 10,0% |
+
+## Como regenerar
+
+As 31 figuras (SVG) e as 11 tabelas (CSV) destes relatórios são derivadas apenas dos arquivos de `evidencias/homelab/`:
+
+```bash
+uv run python scripts/generate_evidencias_relatorios_plots.py
+```
+
+| Saída | Conteúdo |
+|---|---|
+| `figuras/` | Figuras organizadas por tema (00 a 07) |
+| `dados/metricas-normalizadas.csv` | Excesso de custo, acurácia e taxa de retreino de todas as políticas nas 8 campanhas |
+| `dados/regimes-barato-caro.csv` | As mesmas métricas nos regimes barato (10% do preço máximo) e caro (90%) |
+| `dados/perfil-das-politicas.csv` | Posição média normalizada por dimensão |
+| `dados/vitorias-na-grade.csv` | Fração da grade de preços em que cada política tem o menor custo |
+| `dados/esforco-de-treino.csv` | Tempo de treino e retreinos por execução |
+| `dados/obsolescencia-vs-erro.csv` | Correlação entre obsolescência estimada e erro |
+| `dados/cara-resumo.csv`, `dados/upf-resumo.csv` | Métricas oficiais de cada protocolo (SCPE, AUC do custo, regimes) |
+| `dados/cara-ganho-por-segmento.csv` | Ganho de acurácia sobre o Congelado por quinto do fluxo |
+| `dados/artigos-comparacao.csv`, `dados/artigos-concordancia.csv` | Valores publicados × observados |
+
+As figuras no formato de notebook ficam em `evidencias/plots/` e são geradas por `uv run python scripts/generate_evidencias_notebook_plots.py`. Para gerar também cópias PNG das figuras dos relatórios, defina `RELATORIOS_PNG_PREVIEW=<diretório>`.
+
+## Convenções
+
+- Números no padrão brasileiro (vírgula decimal); "p.p." indica pontos percentuais.
+- "Média ± DP" é a média e o desvio padrão amostral entre as três seeds. As dispersões são descritivas, não intervalos de confiança.
+- **Políticas sensíveis a custo:** CARA-T, CARA-CT, CARA-P e UPF. **Referências simples:** Markov e Congelado. **Detectores de drift:** ADWIN e DDM (protocolo CARA); ADWIN, FHDDM e KSWIN com duas sensibilidades (protocolo UPF). Descrições no [relatório 1](01-Desenho-Experimental-e-Metricas.md#políticas-avaliadas).
+- Definições formais das métricas: [Métricas](../Metricas.md). Regras de causalidade: [Metodologia experimental](../Metodologia-Experimental.md).

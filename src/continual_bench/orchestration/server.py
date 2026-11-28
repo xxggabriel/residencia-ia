@@ -413,7 +413,8 @@ def _run_claimed(token, config, perform_job, claim, execution=None):
     finally:
         if execution:
             progress(
-                "seed.finished", f"Seed {execution['seed']} finished: {terminal}",
+                "seed.finished",
+                f"Seed {execution['seed']} finished: {terminal}",
                 level=logging.INFO if terminal == "succeeded" else logging.ERROR,
             )
         with GUARD:
@@ -477,12 +478,14 @@ class Handler(BaseHTTPRequestHandler):
                 plan_payload = json.loads(payload)
                 cfg = _resolve_campaign_config(plan_payload)
                 cfg_dict = cfg.model_dump(mode="json", exclude_unset=True)
-                c_key = campaign_identity({
-                    "config": cfg_dict,
-                    "dag_run_id": plan_payload.get("dag_run_id"),
-                    "env": plan_payload.get("env", "docker"),
-                    "save_checkpoints": bool(plan_payload.get("save_checkpoints", False)),
-                })
+                c_key = campaign_identity(
+                    {
+                        "config": cfg_dict,
+                        "dag_run_id": plan_payload.get("dag_run_id"),
+                        "env": plan_payload.get("env", "docker"),
+                        "save_checkpoints": bool(plan_payload.get("save_checkpoints", False)),
+                    }
+                )
                 seed_jobs = [
                     {
                         "campaign_key": c_key,
@@ -503,8 +506,12 @@ class Handler(BaseHTTPRequestHandler):
                 # Serialize admission and origin publication across execution containers.
                 with publication_lock(seed_root, seed_key):
                     code, status = submit_job(
-                        seed_root, seed_key, seed_payload, perform_campaign_seed,
-                        key_field="seed_key", observer=observer,
+                        seed_root,
+                        seed_key,
+                        seed_payload,
+                        perform_campaign_seed,
+                        key_field="seed_key",
+                        observer=observer,
                     )
                 self.respond(code, status)
                 return

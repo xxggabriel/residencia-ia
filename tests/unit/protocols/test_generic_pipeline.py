@@ -297,15 +297,7 @@ def test_upf_protocol_dynamic_alpha_max_regimes_and_generic_report(
     assert regimes["low"] == pytest.approx(round(0.1 * alpha_max, 6))
     assert regimes["high"] == pytest.approx(round(0.9 * alpha_max, 6))
 
-    # Oracle reaches 0 retrains at alpha_max
-    oracle_at_max = [
-        r["retrains"]
-        for r in result.regime_records
-        if r["policy"] == "oracle"
-        and r["regime"] == "price_grid"
-        and np.isclose(r["alpha"], alpha_max)
-    ]
-    assert oracle_at_max == [0.0]
+    assert meta["alpha_grid_source"] == "offline_training_reference"
 
     # Proportional low/high regimes recorded for every policy
     for pol in cfg.policies:
@@ -386,56 +378,16 @@ def test_cara_protocol_multiclass_dynamic_kappa_grid_all_policies_and_reports(
 
 
 @pytest.mark.parametrize(
-    ("config_path", "dataset_name"),
+    ("variant", "dataset_name"),
     [
-        ("configs/campaigns/cara-insects-abrupt.yaml", "insects_abrupt_imbalanced"),
-        (
-            "configs/campaigns/cara-insects-reoccurring.yaml",
-            "insects_incremental_abrupt_reoccurring_imbalanced",
-        ),
+        ("abrupt", "insects_abrupt_imbalanced"),
+        ("reoccurring", "insects_incremental_abrupt_reoccurring_imbalanced"),
     ],
 )
-def test_cara_insects_campaign_configs(config_path: str, dataset_name: str) -> None:
-    cfg = load_campaign_config(config_path)
-    assert isinstance(cfg, CampaignConfig)
-    assert cfg.protocol == "cara"
-    assert cfg.dataset.name == dataset_name
-    assert cfg.dataset.protocol == "cara"
-    assert cfg.dataset.num_batches == 100
-    assert cfg.dataset.offline_batches == 25
-    assert cfg.dataset.online_batches == 75
-    assert cfg.dataset.split_ratio == 0.9
-    assert cfg.dataset.query_ratio == 0.1
-    assert cfg.model.name == "random_forest"
-    assert cfg.model.params == {"n_estimators": 100, "n_jobs": 2}
-    assert cfg.seeds == [0, 1, 2, 3, 4]
-    assert cfg.max_workers == 5
-    assert cfg.policies == [
-        "cara",
-        "cara_cumulative",
-        "cara_periodic",
-        "oracle_staleness",
-        "frozen",
-        "markov",
-        "adwin",
-        "ddm",
-    ]
-    assert cfg.staleness_mode == "relative"
-    assert cfg.kappa_grid is None
-
-
-@pytest.mark.parametrize(
-    ("config_path", "dataset_name"),
-    [
-        ("configs/campaigns/upf-insects-abrupt.yaml", "insects_abrupt_imbalanced"),
-        (
-            "configs/campaigns/upf-insects-reoccurring.yaml",
-            "insects_incremental_abrupt_reoccurring_imbalanced",
-        ),
-    ],
-)
-def test_upf_insects_campaign_configs(config_path: str, dataset_name: str) -> None:
-    cfg = load_campaign_config(config_path)
+def test_insects_campaign_configs_share_the_upf_paper_profile(variant: str, dataset_name: str) -> None:
+    cfg = load_campaign_config(f"configs/campaigns/upf-insects-{variant}.yaml")
+    cara = load_campaign_config(f"configs/campaigns/cara-insects-{variant}.yaml")
+    assert cfg.model_dump(exclude={"name"}) == cara.model_dump(exclude={"name"})
     assert isinstance(cfg, CampaignConfig)
     assert cfg.protocol == "upf"
     assert cfg.dataset.name == dataset_name
@@ -448,7 +400,7 @@ def test_upf_insects_campaign_configs(config_path: str, dataset_name: str) -> No
     assert cfg.model.name == "xgboost"
     assert cfg.model.params == {
         "eta": 0.3,
-        "objective": "binary:logistic",
+        "objective": "multi:softprob",
         "num_boost_round": 100,
         "nthread": 2,
     }
@@ -466,7 +418,37 @@ def test_upf_insects_campaign_configs(config_path: str, dataset_name: str) -> No
         "fhddm_50",
         "kswin_5",
         "kswin_50",
+        "oracle_staleness",
+        "frozen",
+        "markov",
+        "adwin",
+        "ddm",
     ]
     assert cfg.staleness_mode == "absolute"
+    assert cfg.upf_delta == 0.95
+    assert cfg.upf_mc_samples == 100
     assert cfg.alpha_grid is None
     assert cfg.regimes is None
+
+
+@pytest.mark.parametrize("header", [False, True])
+def test_insects_csv_preserves_first_sample(tmp_path, header):
+    data = _make_insects_dataframe(n_rows=120).drop(
+        columns=["event_time", "seq", "timestamp", "available_at", "concept"]
+    )
+    source = tmp_path / "abrupt_imbalanced.csv"
+    data.to_csv(source, index=False, header=header)
+    spec = StreamDatasetSpec(
+        name="insects_abrupt_imbalanced",
+        source_path=str(source),
+        protocol="upf",
+        batch_size=10,
+        num_batches=12,
+        offline_batches=7,
+        split_ratio=0.8,
+    )
+    batches = load_stream_batches(spec)
+    loaded_first_batch = np.vstack([batches[0].X_train, batches[0].X_test])
+    assert len(batches) == 12
+    assert sum(len(b.y_train) + len(b.y_test) for b in batches) == len(data)
+    np.testing.assert_allclose(np.sort(loaded_first_batch[:, 0]), np.sort(data["f1"].to_numpy()[:10]))

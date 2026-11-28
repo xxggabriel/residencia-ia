@@ -409,6 +409,19 @@ def benchmark_command(args):
     )
 
 
+def _insects_pilot_options(parser):
+    parser.add_argument("config", type=Path)
+    parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--dry-run", action="store_true")
+
+
+@command("insects-pilot", _insects_pilot_options)
+def insects_pilot_command(args):
+    from .evaluation.insects_pilot import run_pilot
+
+    emit(run_pilot(args.config, args.output_dir, dry_run=args.dry_run))
+
+
 def _aws_options(parser):
     from .orchestration.aws_cli import configure
 

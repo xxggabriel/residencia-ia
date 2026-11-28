@@ -2,14 +2,107 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any, Literal
 
 import numpy as np
 
+from continual_bench.core.evaluation_metrics import task_matrix_metrics
+from continual_bench.core.metrics import Metrics
 from continual_bench.datasets.streams_unified import BatchSplit
 from continual_bench.detectors import make_detector
 from continual_bench.models.adapters import ModelAdapter, build_model_adapter
 from continual_bench.tracking.tracker import BenchmarkTracker
+
+CONTINUAL_METRICS = (
+    "gem_average_accuracy",
+    "gem_backward_transfer",
+    "gem_forward_transfer",
+    "postlearning_forgetting",
+    "past_task_retention_accuracy",
+    "cl_average_accuracy",
+    "cl_average_incremental_accuracy",
+    "cl_forgetting",
+    "cl_backward_transfer",
+)
+
+
+def binary_classification_and_calibration_scores(
+    y_true: np.ndarray,
+    y_prob_pos: np.ndarray,
+) -> dict[str, float]:
+    """Compute binary classification, ranking, and calibration metrics from ``core.metrics.Metrics``."""
+    acc = Metrics()
+    for yt, yp in zip(y_true, y_prob_pos, strict=True):
+        p = float(np.clip(float(yp), 0.0, 1.0))
+        acc.add(bool(int(yt) == 1), p)
+    raw = acc.values()
+    out: dict[str, float] = {}
+    for k, v in raw.items():
+        if v is not None and math.isfinite(float(v)):
+            out[k] = float(v)
+    if "average_precision" in out:
+        out["pr_auc"] = out["average_precision"]
+    return out
+
+
+def continual_forgetting_metrics(
+    accuracy_matrix: np.ndarray,
+    deployed_models: list[int],
+    offline: int,
+    *,
+    initial_model: int | None = None,
+) -> dict[str, float]:
+    """Compute continual-learning retention and forgetting metrics from an accuracy matrix."""
+    n_online = len(deployed_models)
+    if n_online == 0:
+        return {}
+    task_mat: list[list[float | None]] = []
+    for i in range(n_online):
+        m_idx = deployed_models[i]
+        row: list[float | None] = []
+        for j in range(n_online):
+            val = float(accuracy_matrix[m_idx, offline + j])
+            row.append(val if np.isfinite(val) else None)
+        task_mat.append(row)
+
+    initial_row: list[float | None] | None = None
+    if initial_model is not None:
+        initial_row = []
+        for j in range(n_online):
+            val = float(accuracy_matrix[initial_model, offline + j])
+            initial_row.append(val if np.isfinite(val) else None)
+
+    summary = task_matrix_metrics(task_mat, initial=initial_row)
+    raw = summary.get("metrics", {})
+    out = {name: float(val) for name, val in raw.items() if val is not None and np.isfinite(float(val))}
+
+    last = n_online - 1
+    last_row = [task_mat[last][j] for j in range(n_online)]
+    if all(v is not None for v in last_row):
+        out["cl_average_accuracy"] = float(np.mean([float(v) for v in last_row]))
+    inc_accs = []
+    for k in range(n_online):
+        prefix = [task_mat[k][j] for j in range(k + 1)]
+        if all(v is not None for v in prefix):
+            inc_accs.append(float(np.mean([float(v) for v in prefix])))
+    if len(inc_accs) == n_online:
+        out["cl_average_incremental_accuracy"] = float(np.mean(inc_accs))
+    if last >= 1:
+        cl_forg, cl_bwt = [], []
+        for j in range(last):
+            cur = task_mat[last][j]
+            diag = task_mat[j][j]
+            hist = [task_mat[i][j] for i in range(last)]
+            if cur is not None and all(v is not None for v in hist):
+                cl_forg.append(max(float(v) for v in hist) - float(cur))
+            if cur is not None and diag is not None:
+                cl_bwt.append(float(cur) - float(diag))
+        if len(cl_forg) == last:
+            out["cl_forgetting"] = float(np.mean(cl_forg))
+        if len(cl_bwt) == last:
+            out["cl_backward_transfer"] = float(np.mean(cl_bwt))
+    return out
 
 
 def canonical_dataset_name(name: str) -> str:
@@ -164,9 +257,7 @@ def aggregate_seed_summary(
     aggregate_rows: list[dict[str, Any]] = []
     for pol in policies:
         pol_rows = [
-            r
-            for r in records
-            if r.get("policy") == pol and ("regime" not in r or r.get("regime") == regime)
+            r for r in records if r.get("policy") == pol and ("regime" not in r or r.get("regime") == regime)
         ]
         for metric in metrics:
             vals = [float(r[metric]) for r in pol_rows if metric in r and r[metric] is not None]

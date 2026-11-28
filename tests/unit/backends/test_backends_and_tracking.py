@@ -228,9 +228,7 @@ def test_tracker_noop_when_disabled_still_checks_checkpoints(tmp_path: Path) -> 
         tracker.assert_no_checkpoints()
 
 
-def test_tracker_mlflow_graceful_when_unreachable(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_tracker_mlflow_graceful_when_unreachable(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("MLFLOW_HTTP_REQUEST_MAX_RETRIES", "0")
     monkeypatch.setenv("MLFLOW_HTTP_REQUEST_TIMEOUT", "1")
     settings = RuntimeSettings(

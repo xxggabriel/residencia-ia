@@ -18,9 +18,17 @@ import math
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import Callable, Iterable, Protocol
+from typing import Any, Callable, Iterable, Protocol
 
 import numpy as np
+from scipy.sparse import csr_matrix, issparse, vstack
+from sklearn.metrics.pairwise import rbf_kernel
+
+from continual_bench.models.classification_metrics import (
+    LABEL_METRICS,
+    binary_classification_and_calibration_scores,
+    label_classification_scores,
+)
 
 N_POINTS = 512  # labeled points kept per batch for the CARA similarity-weighted staleness
 N_QUERIES = 100  # query points per batch (CARA-D: sampled from the data stream itself)
@@ -51,8 +59,8 @@ class Learner(Protocol):
 class PerformanceMatrix:
     err: np.ndarray
     offline: int
-    points: list[np.ndarray]
-    queries: list[np.ndarray]
+    points: list[np.ndarray | csr_matrix]
+    queries: list[np.ndarray | csr_matrix]
     sub_loss: dict[tuple[int, int], np.ndarray]
     feature_means: np.ndarray
     fit_seconds: np.ndarray
@@ -66,6 +74,9 @@ class PerformanceMatrix:
     point_available_at: list[np.ndarray] | None = None
     row_loss: dict[tuple[int, int], np.ndarray] = field(default_factory=dict)
     training_records: list[dict] = field(default_factory=list)
+    train_rows: np.ndarray | None = None
+    label_metrics: dict[str, np.ndarray] = field(default_factory=dict)
+    train_reference_decisions: bool = False
 
     def __post_init__(self):
         size = self.err.shape[0]
@@ -123,8 +134,13 @@ class PerformanceMatrix:
     def kernel_gamma(self) -> float:
         """Pipeline RBF scale from raw offline features, separate from the CARA replication settings."""
         if not hasattr(self, "_gamma"):
-            sample = np.concatenate(self.points[: self.offline])
-            variance = float(sample.var())
+            offline_points = self.points[: self.offline]
+            if issparse(offline_points[0]):
+                sample = vstack(offline_points, format="csr")
+                variance = float(sample.power(2).mean() - sample.mean() ** 2)
+            else:
+                sample = np.concatenate(offline_points)
+                variance = float(sample.var())
             self._gamma = 1.0 / (sample.shape[1] * (variance if variance > 1e-12 else 1.0))
         return self._gamma
 
@@ -143,8 +159,6 @@ class PerformanceMatrix:
         queries = self.queries[t]
         gamma = self.kernel_gamma()
 
-        query_norm = (queries**2).sum(axis=1)[:, None]
-
         def psi(batch: int, loss: np.ndarray) -> float:
             data = self.points[batch]
             if cutoff is not None and self.point_available_at is not None:
@@ -152,8 +166,7 @@ class PerformanceMatrix:
                 if not visible.any():
                     return float("nan")
                 data, loss = data[visible], loss[visible]
-            distance = query_norm + (data**2).sum(axis=1)[None, :] - 2 * queries @ data.T
-            return float((np.exp(-gamma * np.maximum(distance, 0.0)) * loss[None, :]).mean())
+            return float((rbf_kernel(queries, data, gamma=gamma) * loss[None, :]).mean())
 
         value = psi(t, self.sub_loss[model, t]) - psi(model, self.sub_loss[model, model])
         cache[key] = value
@@ -161,6 +174,10 @@ class PerformanceMatrix:
 
     def error_at(self, model: int, batch: int, cutoff: int | None) -> float:
         """Observed label error, separate from the full retrospective scoring error."""
+        if self.train_reference_decisions:
+            loss = self.sub_loss.get((model, batch))
+            # Exclude in-sample errors on the model's own training batch.
+            return float(loss.mean()) if model < batch and loss is not None and loss.size else math.nan
         if cutoff is None or self.label_available_at is None:
             return float(self.err[model, batch])
         visible = self.label_available_at[batch] <= cutoff
@@ -257,7 +274,13 @@ class MatrixView:
         self.cutoff = None if matrix.decision_cutoffs is None else int(matrix.decision_cutoffs[upto])
 
     def _first_evaluation(self, model: int) -> int:
-        return model if self._matrix.paper_timing and model >= self._matrix.offline else model + 1
+        if (
+            self._matrix.paper_timing
+            and not self._matrix.train_reference_decisions
+            and model >= self._matrix.offline
+        ):
+            return model
+        return model + 1
 
     def err(self, model: int, batch: int) -> float:
         if model not in self.models or not self._first_evaluation(model) <= batch <= self.upto:
@@ -446,7 +469,7 @@ def build_matrix(
 
 
 def build_paper_matrix(
-    batches: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]],
+    batches: list[tuple[np.ndarray | csr_matrix, np.ndarray, np.ndarray | csr_matrix, np.ndarray]],
     learner: Learner,
     offline: int,
     *,
@@ -454,11 +477,19 @@ def build_paper_matrix(
     n_points: int = N_POINTS,
     n_queries: int = N_QUERIES,
     separate_query_split: bool = False,
+    train_reference_decisions: bool = False,
+    predict_holdout: Callable[[Any, Any], np.ndarray] | None = None,
     completed_rows: set[int] | None = None,
     err_init: np.ndarray | None = None,
     sub_loss_init: dict[tuple[int, int], np.ndarray] | None = None,
-    on_row_complete: Callable[[int, np.ndarray, dict[tuple[int, int], np.ndarray]], None] | None = None,
+    label_metrics_init: dict[str, np.ndarray] | None = None,
+    on_row_complete: Callable[
+        [int, np.ndarray, dict[tuple[int, int], np.ndarray], dict[str, np.ndarray]], None
+    ]
+    | None = None,
     stop_requested: Callable[[], bool] | None = None,
+    score_backward: bool = False,
+    predict_proba_holdout: Callable[[Any, Any], np.ndarray] | None = None,
 ) -> tuple[PerformanceMatrix, list[object]]:
     """Train each candidate on its own batch and score it on held-out rows.
 
@@ -466,6 +497,8 @@ def build_paper_matrix(
     Online candidates also have an observed diagonal after they have been deployed.
     With separate_query_split, CARA estimates staleness on labeled training rows
     and uses test features as unlabeled queries.
+    With train_reference_decisions, UPF also observes only cross-batch errors on
+    those sampled training rows. Holdout predictions are retained for scoring.
     """
     size = len(batches)
     if not 2 <= offline <= size - 2:
@@ -473,35 +506,76 @@ def build_paper_matrix(
     rng = np.random.default_rng(seed)
     points, queries, means, labels = [], [], [], []
     states, seconds = [], []
+    split_reference = separate_query_split or train_reference_decisions
     for i, (x_train, y_train, x_test, y_test) in enumerate(batches):
         if stop_requested is not None and stop_requested():
             raise InterruptedError(f"Spot interruption during UPF fit at batch {i}")
-        pool = np.concatenate([x_train, x_test])
-        reference = x_train if separate_query_split else pool
-        reference_labels = y_train if separate_query_split else np.concatenate([y_train, y_test])
-        query_pool = x_test if separate_query_split else pool
-        point_indices = rng.choice(len(reference), size=min(n_points, len(reference)), replace=False)
-        query_indices = rng.choice(len(query_pool), size=min(n_queries, len(query_pool)), replace=False)
+        if train_reference_decisions:
+            pool = x_train
+        elif issparse(x_train):
+            pool = vstack([x_train, x_test], format="csr")
+        else:
+            pool = np.concatenate([x_train, x_test])
+        reference = x_train if split_reference else pool
+        reference_labels = y_train if split_reference else np.concatenate([y_train, y_test])
+        query_pool = x_test if split_reference else pool
+        n_reference, n_query = reference.shape[0], query_pool.shape[0]
+        point_indices = rng.choice(n_reference, size=min(n_points, n_reference), replace=False)
+        query_indices = rng.choice(n_query, size=min(n_queries, n_query), replace=False)
         points.append(reference[point_indices].astype(np.float64))
         labels.append(reference_labels[point_indices])
         queries.append(query_pool[query_indices].astype(np.float64))
-        means.append(pool.mean(axis=0, dtype=np.float64))
+        means.append(np.asarray(pool.mean(axis=0, dtype=np.float64)).ravel())
         started = time.perf_counter()
         states.append(learner.fit(i, x_train, y_train))
         seconds.append(time.perf_counter() - started)
     err = err_init.copy() if err_init is not None else np.full((size, size), np.nan)
     sub_loss: dict[tuple[int, int], np.ndarray] = dict(sub_loss_init) if sub_loss_init is not None else {}
+    classes = (
+        np.unique(np.concatenate([y for _, y_train, _, y_test in batches for y in (y_train, y_test)]))
+        if predict_holdout is not None
+        else None
+    )
+    label_metrics = (
+        {
+            name: label_metrics_init[name].copy() if label_metrics_init else np.full((size, size), np.nan)
+            for name in LABEL_METRICS
+        }
+        if predict_holdout is not None
+        else {}
+    )
     done_rows = set(completed_rows) if completed_rows is not None else set()
+
+    def _score_cell(state: object, i_idx: int, j_idx: int) -> None:
+        x_test, y_test = batches[j_idx][2:]
+        if predict_holdout is None:
+            err[i_idx, j_idx] = float(np.mean(learner.losses(state, x_test, y_test)))
+            return
+        predicted = predict_holdout(state, x_test)
+        err[i_idx, j_idx] = float(np.mean(predicted != y_test))
+        scores = dict(label_classification_scores(y_test, predicted, classes))
+        if predict_proba_holdout is not None and classes is not None and len(classes) == 2:
+            probs = predict_proba_holdout(state, x_test)
+            if probs.ndim == 2 and probs.shape[1] >= 2:
+                scores.update(binary_classification_and_calibration_scores(y_test, probs[:, 1]))
+        for name, value in scores.items():
+            if name not in label_metrics:
+                label_metrics[name] = np.full((size, size), np.nan)
+            label_metrics[name][i_idx, j_idx] = value
+
     for i, state in enumerate(states):
         if i in done_rows:
             continue
         for j in range(i, size):
             sub_loss[i, j] = np.asarray(learner.losses(state, points[j], labels[j]), dtype=np.float64)
             if j > i or i >= offline:
-                err[i, j] = float(np.mean(learner.losses(state, batches[j][2], batches[j][3])))
+                _score_cell(state, i, j)
+        if score_backward and i >= offline:
+            for j in range(offline, i):
+                _score_cell(state, i, j)
         done_rows.add(i)
         if on_row_complete is not None:
-            on_row_complete(i, err, sub_loss)
+            on_row_complete(i, err, sub_loss, label_metrics)
     matrix = PerformanceMatrix(
         err=err,
         offline=offline,
@@ -512,5 +586,8 @@ def build_paper_matrix(
         fit_seconds=np.asarray(seconds),
         rows=np.asarray([len(b[1]) + len(b[3]) for b in batches]),
         paper_timing=True,
+        train_rows=np.asarray([len(b[1]) for b in batches]),
+        label_metrics=label_metrics,
+        train_reference_decisions=train_reference_decisions,
     )
     return matrix, states

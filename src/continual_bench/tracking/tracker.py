@@ -17,9 +17,7 @@ from continual_bench.tracking.mlflow_publisher import (
 )
 
 T = TypeVar("T")
-SeedRows = tuple[
-    list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]
-]
+SeedRows = tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]
 
 
 logger = logging.getLogger(__name__)
@@ -93,8 +91,11 @@ class BenchmarkTracker:
         if self.settings.tracking_enabled and self.settings.tracking_uri.startswith(TRACKING_URI_PREFIXES):
             self._active_runs = self._try_mlflow(
                 lambda: CampaignRuns(
-                    self.settings, self.run_id, self._metadata,
-                    resume=resume, recover_evaluations=recover_evaluations,
+                    self.settings,
+                    self.run_id,
+                    self._metadata,
+                    resume=resume,
+                    recover_evaluations=recover_evaluations,
                 )
             )
 
@@ -138,9 +139,7 @@ class BenchmarkTracker:
                 tracking.fail(run_id)
         return result
 
-    def run_seed_scoring(
-        self, seed: int, policies: list[str], score: Callable[[], SeedRows]
-    ) -> SeedRows:
+    def run_seed_scoring(self, seed: int, policies: list[str], score: Callable[[], SeedRows]) -> SeedRows:
         tracking = self._active_runs
         if tracking is None:
             return score()
@@ -158,9 +157,7 @@ class BenchmarkTracker:
                 paths = self._write_seed_artifacts(pol, seed, policy_rows)
                 self._seed_artifacts[pol, seed] = paths
                 self._try_mlflow(
-                    lambda: tracking.finish_seed(
-                        pol, seed, policy_rows, self._local_artifact_paths(paths)
-                    )
+                    lambda: tracking.finish_seed(pol, seed, policy_rows, self._local_artifact_paths(paths))
                 )
                 if (pol, seed) not in tracking.completed_seeds:
                     tracking.fail(run_id)
@@ -370,7 +367,8 @@ class BenchmarkTracker:
                         pol,
                         seed_val,
                         self._seed_rows(
-                            pol, seed_val,
+                            pol,
+                            seed_val,
                             (self._regime_rows, pol_seeds, self._retrain_events, self._batch_rows),
                         ),
                     )
@@ -408,7 +406,8 @@ class BenchmarkTracker:
         staging_dir = getattr(self.backend, "staging_dir", getattr(self.backend, "output_dir", None))
         return {
             name: str(staging_dir / self._rel(name))
-            if path.startswith("s3://") and staging_dir is not None else path
+            if path.startswith("s3://") and staging_dir is not None
+            else path
             for name, path in artifacts.items()
         }
 

@@ -337,11 +337,11 @@ def test_upf_protocol_carap_gamma_skmultiflow_reset_warm_start_and_zero_checkpoi
         assert c["reset_on_drift"] is True
         assert c["warm_start_on_reset"] is False
         assert c["initial_model"] == 6
-        assert c["eval_split"] == "test"
+        assert c["eval_split"] == "train"
         assert c["include_offline_in_schedule"] is True
-    assert by_det["fhddm"]["detector_params"]["window_size"] == 25
-    assert by_det["kswin"]["detector_params"]["window_size"] == 25
-    assert by_det["kswin"]["detector_params"]["stat_size"] == 12
+    assert by_det["fhddm"]["detector_params"]["window_size"] == 64
+    assert by_det["kswin"]["detector_params"]["window_size"] == 64
+    assert by_det["kswin"]["detector_params"]["stat_size"] == 30
     assert by_det["kswin"]["detector_params"]["seed"] == 3
 
     # 4. Zero model checkpoints saved

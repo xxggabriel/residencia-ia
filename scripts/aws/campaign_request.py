@@ -21,9 +21,7 @@ def prepare(campaign, *, release=None, campaign_id=None, dataset=None):
     requires_release = request.get("matrix", {}).get("kind", "stream") in {"zia", "stream"}
     if release == "latest":
         if requires_release:
-            raise ValueError(
-                "Campaigns require RELEASE_SHA or request.release set to a published Git SHA"
-            )
+            raise ValueError("Campaigns require RELEASE_SHA or request.release set to a published Git SHA")
     elif not re.fullmatch(GIT_SHA, release):
         raise ValueError("release must be a 40-character lowercase Git SHA")
     request["release"] = release

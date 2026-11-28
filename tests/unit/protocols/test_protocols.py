@@ -114,8 +114,8 @@ def test_upf_protocol_end_to_end_with_paper_comparison(tmp_path: Path):
     assert len(result.seed_summaries) == 2 * 11
     # 2 seeds * 11 policies * (10 alpha_grid + 2 point regimes) = 264
     assert len(result.regime_records) == 2 * 11 * 12
-    # 11 policies * (1 price_grid AUC + 2 regimes * 3 metrics) = 77
-    assert len(result.aggregate_summary) == 11 * 7
+    # 11 policies * (7 price-grid metrics + 2 regimes * 7 metrics)
+    assert len(result.aggregate_summary) == 11 * 21
     assert "aggregate_summary.json" in result.artifacts
 
 
@@ -194,15 +194,7 @@ def test_upf_and_cara_generic_multiclass_sparse_and_benchmark_reports(tmp_path: 
         "high": round(0.9 * alpha_max, 6),
     }
 
-    # Verify Oracle yields 0 retrains at alpha_max on price_grid
-    oracle_at_max = [
-        r["retrains"]
-        for r in upf_res.regime_records
-        if r["policy"] == "oracle"
-        and r["regime"] == "price_grid"
-        and np.isclose(r["alpha"], alpha_max)
-    ]
-    assert oracle_at_max == [0.0, 0.0]
+    assert upf_meta["alpha_grid_source"] == "offline_training_reference"
 
     # Generic benchmark artifacts present, no SVG/PNG plots, paper_comparison omitted
     for key in (

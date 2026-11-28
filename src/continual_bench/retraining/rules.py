@@ -232,9 +232,7 @@ class CaraP(_CaraRule):
             return
         best = None
         upper = (self.max_period + 1) if self.max_period is not None else last
-        candidates: list[tuple[float, int]] = [
-            (p, a) for p in range(1, max(2, upper)) for a in range(p)
-        ]
+        candidates: list[tuple[float, int]] = [(p, a) for p in range(1, max(2, upper)) for a in range(p)]
         if self.allow_never:
             candidates.append((math.inf, 0))
         for period, offset in candidates:
@@ -321,10 +319,15 @@ class UPF(Rule):
 
     name = "upf"
 
-    def __init__(self, delta: float = 0.95, samples: int = 100, seed: int = 0):
+    def __init__(
+        self, delta: float = 0.95, samples: int = 100, seed: int = 0, forecast_batches: int | None = None
+    ):
         if not 0 < delta < 1 or samples < 2:
             raise ValueError("invalid UPF quantile or sample count")
+        if forecast_batches is not None and forecast_batches < 1:
+            raise ValueError("UPF forecast horizon must be positive")
         self.delta, self.samples, self.seed = delta, samples, seed
+        self.forecast_batches = forecast_batches
         self.alpha = 0.0
         self.horizon = 0
         self.paper_timing = False
@@ -358,9 +361,8 @@ class UPF(Rule):
         return mean * strength, (1 - mean) * strength
 
     def decide(self, t, deployed, view):
-        size = self.horizon
         first = t if self.paper_timing else t + 1
-        future = size - first
+        future = self.horizon - first if self.forecast_batches is None else self.forecast_batches
         if future < 1:
             return False
         if not view.observations():

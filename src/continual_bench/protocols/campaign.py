@@ -210,9 +210,7 @@ def run_campaign(
 ) -> ProtocolResult:
     """Execute a benchmark campaign end-to-end with backend, tracking, and paper comparison."""
     config = (
-        config_or_path
-        if isinstance(config_or_path, CampaignConfig)
-        else load_campaign_config(config_or_path)
+        config_or_path if isinstance(config_or_path, CampaignConfig) else load_campaign_config(config_or_path)
     )
     settings = resolve_campaign_settings(
         config,

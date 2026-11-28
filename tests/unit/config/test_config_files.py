@@ -113,13 +113,17 @@ def test_tracking_base_is_a_plain_root_profile_for_the_dags():
 
 
 def test_every_input_config_resolves_and_inputs_live_only_in_known_folders():
+    from continual_bench.evaluation.insects_pilot import load_pilot
     from continual_bench.protocols.base import CampaignConfig
 
     schemas = {"runs": Config, "typed": TypedConfig, "campaigns": Campaign, "matrices": ExperimentMatrix}
     for folder, schema in schemas.items():
         for path in sorted((CONFIGS / folder).glob("*.yaml")):
             if path.name != "base.yaml":
-                if folder == "campaigns" and "protocol" in yaml.safe_load(path.read_text()):
+                payload = yaml.safe_load(path.read_text()) if folder == "campaigns" else {}
+                if payload.get("version") == "insects-ordered-pilot-v1":
+                    load_pilot(path)
+                elif "protocol" in payload:
                     load_model(CampaignConfig, path)
                 else:
                     load_model(schema, path)

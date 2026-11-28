@@ -138,13 +138,16 @@ def benchmark_campaign():
     @task(max_active_tis_per_dagrun=8, execution_timeout=timedelta(minutes=45))
     def run_seed(seed_job):
         ti = get_current_context()["ti"]
-        return execute_seed_job(seed_job, {
-            "dag_id": ti.dag_id,
-            "dag_run_id": ti.run_id,
-            "task_id": ti.task_id,
-            "map_index": ti.map_index,
-            "try_number": ti.try_number,
-        })
+        return execute_seed_job(
+            seed_job,
+            {
+                "dag_id": ti.dag_id,
+                "dag_run_id": ti.run_id,
+                "task_id": ti.task_id,
+                "map_index": ti.map_index,
+                "try_number": ti.try_number,
+            },
+        )
 
     @task(execution_timeout=timedelta(minutes=60))
     def consolidate_campaign(seed_results, seed_jobs):

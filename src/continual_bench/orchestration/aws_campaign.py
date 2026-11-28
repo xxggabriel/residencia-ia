@@ -12,6 +12,7 @@ from typing import Any
 
 import numpy as np
 import yaml
+from scipy.sparse import csr_matrix, issparse
 
 from continual_bench.backends.aws import _parse_s3_uri
 from continual_bench.models.training.callbacks import GracefulTerminationHandler
@@ -23,7 +24,7 @@ from continual_bench.protocols.campaign import (
 )
 from continual_bench.protocols.cara import CaraProtocol
 from continual_bench.protocols.common import canonical_dataset_name
-from continual_bench.protocols.upf import UpfProtocol, _AbsoluteStalenessMatrix
+from continual_bench.protocols.upf import UPF_MATRIX_VERSION, UpfProtocol, _AbsoluteStalenessMatrix
 from continual_bench.retraining.matrix import PerformanceMatrix
 
 EXIT_INTERRUPTED = 75
@@ -209,7 +210,7 @@ def resolve_campaign_config(
         if protocol:
             ds_dict["protocol"] = protocol
         elif "protocol" in raw_dict:
-            ds_dict["protocol"] = raw_dict["protocol"]
+            ds_dict.setdefault("protocol", raw_dict["protocol"])
         raw_dict["dataset"] = ds_dict
     elif protocol and isinstance(raw_dict.get("dataset"), dict):
         raw_dict["dataset"]["protocol"] = protocol
@@ -274,6 +275,8 @@ def config_fingerprint(config: CampaignConfig) -> str:
         "kernel_gamma": config.kernel_gamma,
         "policies": list(config.policies),
     }
+    if config.protocol == "upf":
+        payload["matrix_version"] = UPF_MATRIX_VERSION
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()[:12]
 
@@ -356,6 +359,28 @@ def _stage_dataset_if_needed(
     return config
 
 
+def _encode_feature_sample(sample: np.ndarray | csr_matrix) -> dict[str, Any] | list:
+    if not issparse(sample):
+        return np.asarray(sample, dtype=np.float64).tolist()
+    sample = sample.tocsr()
+    return {
+        "shape": list(sample.shape),
+        "data": sample.data.tolist(),
+        "indices": sample.indices.tolist(),
+        "indptr": sample.indptr.tolist(),
+    }
+
+
+def _decode_feature_sample(payload: dict[str, Any] | list) -> np.ndarray | csr_matrix:
+    if isinstance(payload, list):
+        return np.asarray(payload, dtype=np.float64)
+    return csr_matrix(
+        (payload["data"], payload["indices"], payload["indptr"]),
+        shape=tuple(payload["shape"]),
+        dtype=np.float64,
+    )
+
+
 def serialize_seed_result(protocol: str, seed_result: tuple[Any, ...]) -> bytes:
     """Serialize a CARA or UPF seed matrix tuple to gzipped JSON (zero-checkpoint compliant)."""
     if protocol == "cara":
@@ -382,8 +407,8 @@ def serialize_seed_result(protocol: str, seed_result: tuple[Any, ...]) -> bytes:
             "matrix": {
                 "err": np.asarray(matrix.err, dtype=np.float64).tolist(),
                 "offline": int(matrix.offline),
-                "points": [np.asarray(p, dtype=np.float64).tolist() for p in matrix.points],
-                "queries": [np.asarray(q, dtype=np.float64).tolist() for q in matrix.queries],
+                "points": [_encode_feature_sample(p) for p in matrix.points],
+                "queries": [_encode_feature_sample(q) for q in matrix.queries],
                 "sub_loss": {
                     f"{i},{j}": np.asarray(v, dtype=np.float64).tolist()
                     for (i, j), v in matrix.sub_loss.items()
@@ -392,6 +417,9 @@ def serialize_seed_result(protocol: str, seed_result: tuple[Any, ...]) -> bytes:
                 "fit_seconds": np.asarray(matrix.fit_seconds, dtype=np.float64).tolist(),
                 "rows": np.asarray(matrix.rows, dtype=np.int64).tolist(),
                 "paper_timing": bool(matrix.paper_timing),
+                "train_rows": matrix.train_rows.tolist() if matrix.train_rows is not None else None,
+                "label_metrics": {name: values.tolist() for name, values in matrix.label_metrics.items()},
+                "train_reference_decisions": matrix.train_reference_decisions,
             },
             "detector_schedules": {k: [int(x) for x in v] for k, v in detector_schedules.items()},
         }
@@ -419,8 +447,8 @@ def deserialize_seed_result(data: bytes) -> tuple[Any, ...]:
         mat = PerformanceMatrix(
             err=np.asarray(m["err"], dtype=np.float64),
             offline=int(m["offline"]),
-            points=[np.asarray(p, dtype=np.float64) for p in m["points"]],
-            queries=[np.asarray(q, dtype=np.float64) for q in m["queries"]],
+            points=[_decode_feature_sample(p) for p in m["points"]],
+            queries=[_decode_feature_sample(q) for q in m["queries"]],
             sub_loss={
                 tuple(int(x) for x in k.split(",")): np.asarray(v, dtype=np.float64)
                 for k, v in m["sub_loss"].items()
@@ -429,6 +457,14 @@ def deserialize_seed_result(data: bytes) -> tuple[Any, ...]:
             fit_seconds=np.asarray(m["fit_seconds"], dtype=np.float64),
             rows=np.asarray(m["rows"], dtype=np.int64),
             paper_timing=bool(m.get("paper_timing", True)),
+            train_rows=(
+                np.asarray(m["train_rows"], dtype=np.int64) if m.get("train_rows") is not None else None
+            ),
+            label_metrics={
+                name: np.asarray(values, dtype=np.float64)
+                for name, values in m.get("label_metrics", {}).items()
+            },
+            train_reference_decisions=bool(m.get("train_reference_decisions", False)),
         )
         if payload.get("is_absolute"):
             from continual_bench.protocols.upf import _to_absolute_staleness_matrix
@@ -642,9 +678,7 @@ def submit_aws_campaign(
     s3_client: Any | None = None,
 ) -> dict[str, Any]:
     """Plan and optionally submit 1 AWS Batch Fargate Spot job per seed + 1 consolidate job."""
-    resolved_vcpus, resolved_mem = resolve_campaign_resources(
-        config, vcpus=vcpus, memory_mib=memory_mib
-    )
+    resolved_vcpus, resolved_mem = resolve_campaign_resources(config, vcpus=vcpus, memory_mib=memory_mib)
     settings = resolve_campaign_settings(
         config,
         env_name=env_name,

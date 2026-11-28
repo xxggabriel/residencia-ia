@@ -35,12 +35,12 @@ OUT_DIR = ROOT / "evidencias/plots"
 DATASET_INFO = [
     ("cara-electricity", "upf-electricity", "electricity", "Electricity"),
     ("cara-airlines", "upf-airlines", "airlines", "Airlines"),
-    ("cara-insects-abrupt", "upf-insects-abrupt", "insects_abrupt_imbalanced", "INSECTS Abrupt"),
+    ("cara-insects-abrupt", "upf-insects-abrupt", "insects_abrupt_imbalanced", "INSECTS abrupto"),
     (
         "cara-insects-reoccurring",
         "upf-insects-reoccurring",
         "insects_incremental_abrupt_reoccurring_imbalanced",
-        "INSECTS Reoccurring",
+        "INSECTS recorrente",
     ),
 ]
 
@@ -55,12 +55,12 @@ LABELS = {
     "markov": "Markov",
     "adwin": "ADWIN",
     "ddm": "DDM",
-    "adwin_5": "ADWIN (5)",
-    "adwin_50": "ADWIN (50)",
-    "fhddm_5": "FHDDM (5)",
-    "fhddm_50": "FHDDM (50)",
-    "kswin_5": "KSWIN (5)",
-    "kswin_50": "KSWIN (50)",
+    "adwin_5": "ADWIN δ=0,05",
+    "adwin_50": "ADWIN δ=0,50",
+    "fhddm_5": "FHDDM δ=0,05",
+    "fhddm_50": "FHDDM δ=0,50",
+    "kswin_5": "KSWIN α=0,05",
+    "kswin_50": "KSWIN α=0,50",
 }
 
 EXTRA_COLORS = {
@@ -540,6 +540,7 @@ def _plot_pareto(show_title: bool, show_footer: bool):
 
 def build_all(show_title: bool, show_footer: bool) -> dict:
     apply_style()
+    plt.rcParams["figure.max_open_warning"] = 0
     figs = {}
 
     for cara_dir, upf_dir, ds_key, dlabel in DATASET_INFO:

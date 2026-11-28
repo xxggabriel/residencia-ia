@@ -255,9 +255,7 @@ def test_resolve_prepared_parquet_aliases_and_metadata_stripping(tmp_path):
     reocc_dir = tmp_path / "insects_incremental_abrupt_reoccurring_imbalanced"
     reocc_dir.mkdir()
     reocc_csv = reocc_dir / "data.csv"
-    pd.DataFrame({"f1": [0.1, 0.2, 0.3, 0.4] * 25, "label": [0, 1, 0, 1] * 25}).to_csv(
-        reocc_csv, index=False
-    )
+    pd.DataFrame({"f1": [0.1, 0.2, 0.3, 0.4] * 25, "label": [0, 1, 0, 1] * 25}).to_csv(reocc_csv, index=False)
     assert resolve_dataset_path("incremental_abrupt_imbalanced", cache_dir=tmp_path) == reocc_csv
 
     cara_batches = load_stream_batches(

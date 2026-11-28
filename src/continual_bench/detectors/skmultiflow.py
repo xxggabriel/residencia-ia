@@ -174,9 +174,7 @@ class ADWIN:
 
         inc_variance = 0.0
         if self.width > 1:
-            inc_variance = (
-                (self.width - 1) * (value - self.total / (self.width - 1)) ** 2 / self.width
-            )
+            inc_variance = (self.width - 1) * (value - self.total / (self.width - 1)) ** 2 / self.width
         self.variance += inc_variance
         self.total += value
         self._compress_buckets()
@@ -219,9 +217,9 @@ class ADWIN:
         self.total -= node.bucket_total[0]
         if self.width > 0:
             u1 = node.bucket_total[0] / n1
-            inc_variance = node.bucket_variance[0] + n1 * self.width * (
-                u1 - self.total / self.width
-            ) ** 2 / (n1 + self.width)
+            inc_variance = node.bucket_variance[0] + n1 * self.width * (u1 - self.total / self.width) ** 2 / (
+                n1 + self.width
+            )
             self.variance = max(0.0, self.variance - inc_variance)
         else:
             self.variance = 0.0
@@ -338,9 +336,7 @@ class KSWIN:
         self.n = 0
         self.change_detected = False
         self.window = (
-            np.asarray(data, dtype=float).ravel().copy()
-            if data is not None
-            else np.array([], dtype=float)
+            np.asarray(data, dtype=float).ravel().copy() if data is not None else np.array([], dtype=float)
         )
 
     def reset(self) -> None:
@@ -361,9 +357,7 @@ class KSWIN:
             if history.shape[0] > 0:
                 rng = self._rng if self._rng is not None else np.random
                 rnd_window = rng.choice(history, self.stat_size)
-                st, self.p_value = stats.ks_2samp(
-                    rnd_window, self.window[-self.stat_size :], mode="exact"
-                )
+                st, self.p_value = stats.ks_2samp(rnd_window, self.window[-self.stat_size :], mode="exact")
                 if self.p_value <= self.alpha and st > 0.1:
                     self.change_detected = True
                     self.window = self.window[-self.stat_size :]

@@ -16,6 +16,11 @@ from scipy.sparse import issparse
 from continual_bench.backends.base import ExecutionBackend
 from continual_bench.datasets.streams_unified import load_stream_batches
 from continual_bench.models.adapters import ModelAdapter
+from continual_bench.models.classification_metrics import (
+    LABEL_METRICS,
+    binary_classification_and_calibration_scores,
+    label_classification_scores,
+)
 from continual_bench.protocols.base import (
     BenchmarkProtocol,
     CampaignConfig,
@@ -23,9 +28,11 @@ from continual_bench.protocols.base import (
     SpotInterruptedError,
 )
 from continual_bench.protocols.common import (
+    CONTINUAL_METRICS,
     AdapterLearner,
     aggregate_seed_summary,
     canonical_dataset_name,
+    continual_forgetting_metrics,
     log_protocol_outputs,
     run_error_detector_schedule,
 )
@@ -125,9 +132,7 @@ class CaraProtocol(BenchmarkProtocol):
         batches = load_stream_batches(spec)
         n_batches = len(batches)
         offline = (
-            min(max(2, spec.offline_batches), n_batches - 2)
-            if n_batches >= 4
-            else max(1, n_batches // 4)
+            min(max(2, spec.offline_batches), n_batches - 2) if n_batches >= 4 else max(1, n_batches // 4)
         )
         n_features = batches[0].X_train.shape[1]
         gamma = _resolve_kernel_gamma(config, dataset_canonical, n_features)
@@ -144,9 +149,7 @@ class CaraProtocol(BenchmarkProtocol):
                 if config.staleness_mode == "relative":
                     for tp in range(phase_start, t):
                         k_p = _rbf_kernel(queries, batches[tp].X_train, gamma)
-                        w_pair[(tp, t)] = k_p.sum(axis=0) / float(
-                            max(1, batches[tp].X_train.shape[0])
-                        )
+                        w_pair[(tp, t)] = k_p.sum(axis=0) / float(max(1, batches[tp].X_train.shape[0]))
         return batches, offline, gamma, phase_ranges, w_self, w_pair
 
     def build_seed_matrix(
@@ -192,6 +195,14 @@ class CaraProtocol(BenchmarkProtocol):
 
         acc_matrix = np.zeros((n_batches, n_batches), dtype=np.float64)
         psi_matrix = np.zeros((n_batches, n_batches), dtype=np.float64)
+        classes = np.unique(
+            np.concatenate(
+                [y for b in batches for y in (b.y_train, b.y_test if len(b.y_test) > 0 else b.y_query)]
+            )
+        )
+        label_metrics = {
+            name: np.full((n_batches, n_batches), np.nan, dtype=np.float64) for name in LABEL_METRICS
+        }
         completed_batches: set[int] = set()
 
         if checkpoint_backend is not None and checkpoint_rel_path:
@@ -201,6 +212,9 @@ class CaraProtocol(BenchmarkProtocol):
                 if int(ckpt.get("seed", -1)) == seed and len(ckpt.get("acc_matrix", [])) == n_batches:
                     acc_matrix = np.asarray(ckpt["acc_matrix"], dtype=np.float64)
                     psi_matrix = np.asarray(ckpt["psi_matrix"], dtype=np.float64)
+                    for name, vals in ckpt.get("label_metrics", {}).items():
+                        if name in label_metrics:
+                            label_metrics[name] = np.asarray(vals, dtype=np.float64)
                     completed_batches = {int(idx) for idx in ckpt.get("completed_batches", [])}
 
         def _flush_checkpoint() -> None:
@@ -212,6 +226,7 @@ class CaraProtocol(BenchmarkProtocol):
                 "completed_batches": sorted(completed_batches),
                 "acc_matrix": acc_matrix.tolist(),
                 "psi_matrix": psi_matrix.tolist(),
+                "label_metrics": {name: vals.tolist() for name, vals in label_metrics.items()},
             }
             checkpoint_backend.write_bytes(
                 checkpoint_rel_path,
@@ -230,18 +245,36 @@ class CaraProtocol(BenchmarkProtocol):
                     if phase_start >= offline:
                         preds_te = models[tp].predict(eval_X)
                         acc_matrix[tp, t] = float(np.mean(preds_te == eval_y))
+                        scores = dict(label_classification_scores(eval_y, preds_te, classes))
+                        if len(classes) == 2 and hasattr(models[tp], "predict_proba"):
+                            probs_te = models[tp].predict_proba(eval_X)
+                            if probs_te.ndim == 2 and probs_te.shape[1] >= 2:
+                                scores.update(
+                                    binary_classification_and_calibration_scores(eval_y, probs_te[:, 1])
+                                )
+                        for name, val in scores.items():
+                            if name not in label_metrics:
+                                label_metrics[name] = np.full(
+                                    (n_batches, n_batches), np.nan, dtype=np.float64
+                                )
+                            label_metrics[name][tp, t] = val
                     if tp < t:
                         loss_on_t = learner.losses(models[tp], b_t.X_train, b_t.y_train)
                         psi_t = float(w_self[t] @ loss_on_t) if loss_on_t.size else 0.0
                         if config.staleness_mode == "relative":
                             psi_tp = (
-                                float(w_pair[(tp, t)] @ train_losses[tp])
-                                if train_losses[tp].size
-                                else 0.0
+                                float(w_pair[(tp, t)] @ train_losses[tp]) if train_losses[tp].size else 0.0
                             )
                             psi_matrix[tp, t] = psi_t - psi_tp
                         else:
                             psi_matrix[tp, t] = psi_t
+                if phase_start >= offline:
+                    for tp in range(phase_start, t):
+                        b_past = batches[tp]
+                        past_X = b_past.X_test if len(b_past.y_test) > 0 else b_past.X_query
+                        past_y = b_past.y_test if len(b_past.y_test) > 0 else b_past.y_query
+                        preds_past = models[t].predict(past_X)
+                        acc_matrix[t, tp] = float(np.mean(preds_past == past_y))
                 completed_batches.add(t)
                 stopping = bool(stop_requested()) if stop_requested is not None else False
                 if checkpoint_backend is not None and checkpoint_rel_path:
@@ -249,13 +282,12 @@ class CaraProtocol(BenchmarkProtocol):
                         _flush_checkpoint()
                         last_ckpt = time.monotonic()
                 if stopping:
-                    raise SpotInterruptedError(
-                        f"Spot interruption after batch {t} for seed {seed}"
-                    )
+                    raise SpotInterruptedError(f"Spot interruption after batch {t} for seed {seed}")
 
         offline_cost = np.nan_to_num(psi_matrix[:offline, :offline], nan=0.0)
         online_cost = np.nan_to_num(psi_matrix[offline:, offline:], nan=0.0)
         accuracy_online = acc_matrix[offline:, offline:]
+        label_metrics_online = {name: vals[offline:, offline:] for name, vals in label_metrics.items()}
 
         detector_retrains: dict[str, list[int]] = {}
         for pol in policies:
@@ -280,6 +312,7 @@ class CaraProtocol(BenchmarkProtocol):
             detector_retrains,
             fit_times,
             sample_counts,
+            label_metrics_online,
         )
 
     def run_seed_matrix(
@@ -331,9 +364,7 @@ class CaraProtocol(BenchmarkProtocol):
         dataset_canonical = canonical_dataset_name(config.dataset.name)
         if offline is None:
             offline = (
-                int(seed_matrices[0][1].shape[0])
-                if seed_matrices
-                else int(config.dataset.offline_batches)
+                int(seed_matrices[0][1].shape[0]) if seed_matrices else int(config.dataset.offline_batches)
             )
         if gamma is None:
             gamma = float(config.kernel_gamma or 1.0)
@@ -342,12 +373,11 @@ class CaraProtocol(BenchmarkProtocol):
             kappa_grid = [float(v) for v in config.kappa_grid]
         else:
             tops: list[int] = []
-            for _, offline_cost, _, _, _, _, _ in seed_matrices:
+            for sd in seed_matrices:
+                offline_cost = sd[1]
                 if offline_cost.shape[0] >= 2:
                     safe_offline = np.nan_to_num(offline_cost, nan=0.0)
-                    bound = alpha_max_same_batch(
-                        safe_offline.T, 0, 1, len(safe_offline) - 1
-                    )
+                    bound = alpha_max_same_batch(safe_offline.T, 0, 1, len(safe_offline) - 1)
                     if math.isfinite(bound) and bound > 0:
                         tops.append(math.floor(bound) + 1)
             positive_tops = [t for t in tops if t > 0]
@@ -365,16 +395,18 @@ class CaraProtocol(BenchmarkProtocol):
             }
         )
 
+        def _deployed_models_for_schedule(retrains: list[int], online_count: int) -> list[int]:
+            retrain_set = set(retrains)
+            deployed_rel = 0
+            out: list[int] = []
+            for t_rel in range(online_count):
+                if t_rel > 0 and (t_rel - 1) in retrain_set:
+                    deployed_rel = t_rel - 1
+                out.append(deployed_rel)
+            return out
+
         def _score_seed(
-            seed_data: tuple[
-                int,
-                np.ndarray,
-                np.ndarray,
-                np.ndarray,
-                dict[str, list[int]],
-                list[float],
-                list[int],
-            ],
+            seed_data: tuple[Any, ...],
         ) -> tuple[
             list[dict[str, Any]],
             list[dict[str, Any]],
@@ -382,11 +414,13 @@ class CaraProtocol(BenchmarkProtocol):
             list[dict[str, Any]],
         ]:
             seed, offline_cost, online_cost, accuracy_online, detector_retrains, fit_times, sample_counts = (
-                seed_data
+                seed_data[:7]
             )
+            label_metrics_online: dict[str, np.ndarray] = seed_data[7] if len(seed_data) > 7 else {}
             safe_offline = np.nan_to_num(offline_cost, nan=0.0)
             safe_online = np.nan_to_num(online_cost, nan=0.0)
             online_count = len(safe_online)
+            online_batches = list(range(online_count))
             seed_regime_rows: list[dict[str, Any]] = []
             seed_retrain_events: list[dict[str, Any]] = []
             seed_batch_rows: list[dict[str, Any]] = []
@@ -428,10 +462,20 @@ class CaraProtocol(BenchmarkProtocol):
                         reverse_order=(pol == "oracle_staleness"),
                     )
                     n_retrains = (
-                        float(len(retrains))
-                        if pol in _DRIFT_POLICIES
-                        else float(max(0, len(retrains) - 1))
+                        float(len(retrains)) if pol in _DRIFT_POLICIES else float(max(0, len(retrains) - 1))
                     )
+                    deployed_models = _deployed_models_for_schedule(retrains, online_count)
+                    continual = continual_forgetting_metrics(
+                        accuracy_online,
+                        deployed_models,
+                        offline=0,
+                        initial_model=0,
+                    )
+                    lbl_means = {
+                        name: float(np.nanmean(vals[deployed_models, online_batches]))
+                        for name, vals in label_metrics_online.items()
+                        if online_count > 0 and np.isfinite(vals[deployed_models, online_batches]).any()
+                    }
 
                     rec = {
                         "seed": seed,
@@ -443,6 +487,8 @@ class CaraProtocol(BenchmarkProtocol):
                         "strategy_scpe": float(scpe_val) if scpe_val is not None else 0.0,
                         "average_accuracy": float(avg_acc),
                         "retrains": n_retrains,
+                        **lbl_means,
+                        **continual,
                     }
                     seed_regime_rows.append(rec)
                     policy_metrics[pol].append(rec)
@@ -455,18 +501,10 @@ class CaraProtocol(BenchmarkProtocol):
                         for t_rel in range(online_count):
                             if t_rel > 0 and (t_rel - 1) in retrain_set:
                                 deployed_rel = t_rel - 1
-                            acc_t = (
-                                float(accuracy_online[deployed_rel, t_rel])
-                                if online_count > 0
-                                else 0.0
-                            )
+                            acc_t = float(accuracy_online[deployed_rel, t_rel]) if online_count > 0 else 0.0
                             err_t = 1.0 - acc_t
                             is_ret = t_rel in retrain_set
-                            stale_t = (
-                                float(safe_online[deployed_rel, t_rel])
-                                if deployed_rel < t_rel
-                                else 0.0
-                            )
+                            stale_t = float(safe_online[deployed_rel, t_rel]) if deployed_rel < t_rel else 0.0
                             cum_cost += err_t + (float(kappa) if is_ret else 0.0)
                             b_idx = offline + t_rel
                             seed_batch_rows.append(
@@ -485,15 +523,17 @@ class CaraProtocol(BenchmarkProtocol):
                                     "fit_time_s": (
                                         fit_times[b_idx] if is_ret and b_idx < len(fit_times) else 0.0
                                     ),
+                                    **{
+                                        name: float(vals[deployed_rel, t_rel])
+                                        for name, vals in label_metrics_online.items()
+                                    },
                                 }
                             )
 
                         for v_idx, r in enumerate(actual_retrains, start=1):
                             batch_idx = offline + r
                             post_acc = float(accuracy_online[r, r]) if r < online_count else 0.0
-                            fit_sec = (
-                                fit_times[batch_idx] if batch_idx < len(fit_times) else 0.0
-                            )
+                            fit_sec = fit_times[batch_idx] if batch_idx < len(fit_times) else 0.0
                             v_name = f"{pol}-s{seed}-v{v_idx}-b{batch_idx}"
                             seed_retrain_events.append(
                                 {
@@ -517,9 +557,37 @@ class CaraProtocol(BenchmarkProtocol):
                                     "post_retrain_accuracy": post_acc,
                                     "post_retrain_error": 1.0 - post_acc,
                                     "staleness": float(safe_online[max(0, r - 1), r]) if r > 0 else 0.0,
+                                    **{
+                                        f"post_retrain_{name}": float(vals[r, r])
+                                        for name, vals in label_metrics_online.items()
+                                        if r < online_count
+                                    },
                                 }
                             )
 
+            extra_metric_names = (
+                [
+                    m
+                    for m in (
+                        *dict.fromkeys(k for r in policy_metrics[policies[0]] for k in r),
+                        *CONTINUAL_METRICS,
+                    )
+                    if m
+                    not in {
+                        "seed",
+                        "policy",
+                        "regime",
+                        "kappa",
+                        "strategy_cost",
+                        "oracle_cost",
+                        "strategy_scpe",
+                        "average_accuracy",
+                        "retrains",
+                    }
+                ]
+                if policies
+                else []
+            )
             seed_summary_rows: list[dict[str, Any]] = []
             for pol in policies:
                 rows = policy_metrics[pol]
@@ -532,6 +600,11 @@ class CaraProtocol(BenchmarkProtocol):
                         "average_accuracy": float(np.mean([r["average_accuracy"] for r in rows])),
                         "retrains": float(np.mean([r["retrains"] for r in rows])),
                         "strategy_cost": float(np.mean([r["strategy_cost"] for r in rows])),
+                        **{
+                            m: float(np.mean([r[m] for r in rows if m in r]))
+                            for m in extra_metric_names
+                            if any(m in r for r in rows)
+                        },
                     }
                 )
 
@@ -560,12 +633,29 @@ class CaraProtocol(BenchmarkProtocol):
 
         log_protocol_outputs(tracker, all_seed_summaries, all_regime_records)
 
+        extra_agg = tuple(
+            dict.fromkeys(
+                k
+                for r in all_seed_summaries
+                for k in r
+                if k
+                not in {
+                    "seed",
+                    "policy",
+                    "regime",
+                    "strategy_scpe",
+                    "average_accuracy",
+                    "retrains",
+                    "strategy_cost",
+                }
+            )
+        )
         aggregate_rows = aggregate_seed_summary(
             all_seed_summaries,
             protocol="cara",
             dataset=dataset_canonical,
             policies=policies,
-            metrics=("strategy_scpe", "average_accuracy", "retrains", "strategy_cost"),
+            metrics=("strategy_scpe", "average_accuracy", "retrains", "strategy_cost", *extra_agg),
             regime="price_grid",
         )
         tracker.log_aggregate_summary(aggregate_rows)

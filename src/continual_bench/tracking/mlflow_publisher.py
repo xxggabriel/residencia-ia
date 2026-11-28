@@ -28,6 +28,7 @@ from continual_bench.infrastructure.tracking import (
     MlflowClientBackend,
     RestBackend,
 )
+from continual_bench.models.classification_metrics import LABEL_METRICS
 
 logger = logging.getLogger(__name__)
 
@@ -257,9 +258,7 @@ def _publish_seed_results(
     base_params_raw = _campaign_params(settings, metadata, campaign_name, dataset)
     seed_run_name = f"seed-{seed_val}"
     s_tags = _seed_tags(p_run_id, metadata, campaign_name, dataset, pol_name, seed_val)
-    s_run_id = existing_run_id or backend.create_run(
-        experiment_id, s_tags, run_name=seed_run_name
-    ).run_id
+    s_run_id = existing_run_id or backend.create_run(experiment_id, s_tags, run_name=seed_run_name).run_id
     s_params = _sanitize_params({**base_params_raw, "policy": pol_name, "seed": seed_val})
     s_metrics: list[MetricPoint] = []
 
@@ -270,23 +269,24 @@ def _publish_seed_results(
                 continue
             fval = _finite_float(v)
             if fval is not None:
-                s_metrics.append(
-                    MetricPoint(_sanitize_mlflow_name(f"summary/{k}"), fval, 0, now_ms)
-                )
-                s_metrics.append(
-                    MetricPoint(_sanitize_mlflow_name(f"regimes/{reg}/{k}"), fval, 0, now_ms)
-                )
+                s_metrics.append(MetricPoint(_sanitize_mlflow_name(f"summary/{k}"), fval, 0, now_ms))
+                s_metrics.append(MetricPoint(_sanitize_mlflow_name(f"regimes/{reg}/{k}"), fval, 0, now_ms))
 
     grid_idx = 0
     for rrow in regime_rows:
         reg = str(rrow.get("regime", "default") or "default")
         if reg == "price_grid":
-            cost_val = _finite_float(rrow.get("strategy_cost") or rrow.get("cost"))
+            cost_val = _finite_float(rrow.get("strategy_cost", rrow.get("cost")))
             if cost_val is not None:
-                s_metrics.append(
-                    MetricPoint("cost_sensitivity/total_cost", cost_val, grid_idx, now_ms)
-                )
-            for extra_key in ("kappa", "alpha", "strategy_scpe", "average_accuracy", "retrains"):
+                s_metrics.append(MetricPoint("cost_sensitivity/total_cost", cost_val, grid_idx, now_ms))
+            for extra_key in (
+                "kappa",
+                "alpha",
+                "strategy_scpe",
+                "average_accuracy",
+                "retrains",
+                *LABEL_METRICS,
+            ):
                 extra_val = _finite_float(rrow.get(extra_key))
                 if extra_val is not None:
                     s_metrics.append(
@@ -299,13 +299,14 @@ def _publish_seed_results(
                 continue
             fval = _finite_float(v)
             if fval is not None:
-                s_metrics.append(
-                    MetricPoint(_sanitize_mlflow_name(f"regimes/{reg}/{k}"), fval, 0, now_ms)
-                )
+                s_metrics.append(MetricPoint(_sanitize_mlflow_name(f"regimes/{reg}/{k}"), fval, 0, now_ms))
 
     # Timeline metrics per batch
+    primary_regime = batch_rows[0].get("regime") if batch_rows else None
     for brow in batch_rows:
         b_step = max(0, int(brow.get("batch_index", 0)))
+        regime = brow.get("regime")
+        path = "prequential/batches" if regime == primary_regime else f"prequential/regimes/{regime}/batches"
         for k in (
             "accuracy",
             "error",
@@ -314,21 +315,20 @@ def _publish_seed_results(
             "deployed_model",
             "cumulative_cost",
             "fit_time_s",
+            *LABEL_METRICS,
         ):
             fval = _finite_float(brow.get(k))
             if fval is not None:
                 metric_key = (
                     "training/fit_seconds"
-                    if k == "fit_time_s"
-                    else f"prequential/batches/{k}"
+                    if k == "fit_time_s" and regime == primary_regime
+                    else f"{path}/{k}"
                 )
-                s_metrics.append(
-                    MetricPoint(_sanitize_mlflow_name(metric_key), fval, b_step, now_ms)
-                )
+                s_metrics.append(MetricPoint(_sanitize_mlflow_name(metric_key), fval, b_step, now_ms))
         if "retrain_decision" in brow:
             s_metrics.append(
                 MetricPoint(
-                    "prequential/batches/retrain_decision",
+                    _sanitize_mlflow_name(f"{path}/retrain_decision"),
                     1.0 if brow["retrain_decision"] else 0.0,
                     b_step,
                     now_ms,
@@ -339,8 +339,7 @@ def _publish_seed_results(
     s_artifacts = {
         k: v
         for k, v in all_artifacts.items()
-        if k.startswith(f"policies/{pol_name}/seeds/seed-{seed_val}/")
-        and "/retrains/" not in k
+        if k.startswith(f"policies/{pol_name}/seeds/seed-{seed_val}/") and "/retrains/" not in k
     }
     _upload_selected_artifacts(raw_client, s_run_id, s_artifacts, settings=settings, backend=backend)
 
@@ -392,6 +391,7 @@ def _publish_seed_results(
             "retrain_cost",
             "post_retrain_error",
             "post_retrain_accuracy",
+            *(f"post_retrain_{name}" for name in LABEL_METRICS),
             "staleness",
             "kappa",
             "alpha",
@@ -411,8 +411,11 @@ def _publish_seed_results(
             r_key = f"policies/{pol_name}/seeds/seed-{seed_val}/retrains/{v_name}.json"
             if r_key in all_artifacts:
                 _upload_selected_artifacts(
-                    raw_client, c_run.run_id, {r_key: all_artifacts[r_key]},
-                    settings=settings, backend=backend,
+                    raw_client,
+                    c_run.run_id,
+                    {r_key: all_artifacts[r_key]},
+                    settings=settings,
+                    backend=backend,
                 )
             backend.set_terminated(c_run.run_id, "FINISHED")
         except Exception:
@@ -425,7 +428,6 @@ def _publish_seed_results(
 
     backend.set_terminated(s_run_id, "FINISHED")
     return s_run_id, ret_ids
-
 
 
 def _run_tags(
@@ -484,12 +486,9 @@ class CampaignRuns:
         )
         tags = _campaign_tags(settings, run_id, metadata, self.campaign_name, self.dataset)
         matches = (
-            self.backend.search_runs(self.experiment_id, f"tags.`cb-run-id` = '{run_id}'")
-            if resume else []
+            self.backend.search_runs(self.experiment_id, f"tags.`cb-run-id` = '{run_id}'") if resume else []
         )
-        self.campaign_run_id = (
-            matches[0].run_id if matches else self._create(tags)
-        )
+        self.campaign_run_id = matches[0].run_id if matches else self._create(tags)
         self.policy_runs: dict[str, str] = {}
         self.seed_runs: dict[tuple[str, int], str] = {}
         self.completed_seeds: dict[tuple[str, int], tuple[str, list[str]]] = {}
@@ -520,9 +519,7 @@ class CampaignRuns:
                     self.fail(seed_run.run_id)
 
     def _create(self, tags: dict[str, str]) -> str:
-        return self.backend.create_run(
-            self.experiment_id, tags, run_name=tags["mlflow.runName"]
-        ).run_id
+        return self.backend.create_run(self.experiment_id, tags, run_name=tags["mlflow.runName"]).run_id
 
     def start_policy(self, policy: str) -> str:
         with self._lock:
@@ -545,18 +542,17 @@ class CampaignRuns:
             return self.seed_runs[key]
 
     def start_matrix(self, seed: int) -> str:
-        return self._create({
-            **_run_tags(self.metadata, self.campaign_name, self.dataset, f"matrix-seed-{seed}", "matrix"),
-            "mlflow.parentRunId": self.campaign_run_id,
-            "cb-seed": str(seed),
-        })
+        return self._create(
+            {
+                **_run_tags(self.metadata, self.campaign_name, self.dataset, f"matrix-seed-{seed}", "matrix"),
+                "mlflow.parentRunId": self.campaign_run_id,
+                "cb-seed": str(seed),
+            }
+        )
 
     def finish_matrix(self, run_id, seed, elapsed, fit_times):
         now_ms = int(time.time() * 1000)
-        batches = [
-            {"batch_index": i, "fit_seconds": float(seconds)}
-            for i, seconds in enumerate(fit_times)
-        ]
+        batches = [{"batch_index": i, "fit_seconds": float(seconds)} for i, seconds in enumerate(fit_times)]
         metrics = [
             MetricPoint("matrix/duration_seconds", elapsed, 0, now_ms),
             MetricPoint("matrix/batches", float(len(batches)), 0, now_ms),
@@ -573,8 +569,11 @@ class CampaignRuns:
                 encoding="utf-8",
             )
             _upload_selected_artifacts(
-                self.raw_client, run_id, {path.name: str(path)},
-                settings=self.settings, backend=self.backend,
+                self.raw_client,
+                run_id,
+                {path.name: str(path)},
+                settings=self.settings,
+                backend=self.backend,
             )
         self.backend.set_terminated(run_id, "FINISHED")
 
@@ -639,7 +638,8 @@ def publish_campaign_to_mlflow(
     now_ms = int(time.time() * 1000)
     raw_client, backend = (
         (active_runs.raw_client, active_runs.backend)
-        if active_runs else _resolve_tracking_adapter(uri, client=client)
+        if active_runs
+        else _resolve_tracking_adapter(uri, client=client)
     )
 
     campaign_name = str(metadata.get("campaign_name") or run_id)
@@ -656,15 +656,14 @@ def publish_campaign_to_mlflow(
     base_params_raw = _campaign_params(settings, metadata, campaign_name, dataset)
 
     all_artifacts = dict(artifact_paths or {})
-    top_level_artifacts = {
-        k: v for k, v in all_artifacts.items() if not k.startswith("policies/")
-    }
+    top_level_artifacts = {k: v for k, v in all_artifacts.items() if not k.startswith("policies/")}
 
     # 1. Campaign Root Run
     campaign_params = _sanitize_params(base_params_raw)
     campaign_tags = _campaign_tags(settings, run_id, metadata, campaign_name, dataset)
     campaign_run_id = (
-        active_runs.campaign_run_id if active_runs
+        active_runs.campaign_run_id
+        if active_runs
         else backend.create_run(experiment_id, campaign_tags, run_name=run_id).run_id
     )
 
@@ -715,13 +714,9 @@ def publish_campaign_to_mlflow(
                 continue
             fval = _finite_float(v)
             if fval is not None:
-                campaign_metrics.append(
-                    MetricPoint(_sanitize_mlflow_name(f"system/{k}"), fval, step_idx, ts)
-                )
+                campaign_metrics.append(MetricPoint(_sanitize_mlflow_name(f"system/{k}"), fval, step_idx, ts))
 
-    backend.log_batch(
-        campaign_run_id, metrics=campaign_metrics, params=campaign_params, tags=campaign_tags
-    )
+    backend.log_batch(campaign_run_id, metrics=campaign_metrics, params=campaign_params, tags=campaign_tags)
     uploaded_campaign = _upload_selected_artifacts(
         raw_client, campaign_run_id, top_level_artifacts, settings=settings, backend=backend
     )
@@ -766,7 +761,8 @@ def publish_campaign_to_mlflow(
         # 2. Policy Run (nested under Campaign)
         pol_tags = _policy_tags(campaign_run_id, metadata, campaign_name, dataset, pol)
         pol_run_id = (
-            active_runs.start_policy(pol) if active_runs
+            active_runs.start_policy(pol)
+            if active_runs
             else backend.create_run(experiment_id, pol_tags, run_name=pol).run_id
         )
         policy_runs[pol] = pol_run_id
@@ -785,9 +781,7 @@ def publish_campaign_to_mlflow(
                     if reg in {"", "default", "price_grid"}
                     else f"summary/{reg}/{metric_name}"
                 )
-                pol_metrics.append(
-                    MetricPoint(_sanitize_mlflow_name(summary_key), mean_val, 0, now_ms)
-                )
+                pol_metrics.append(MetricPoint(_sanitize_mlflow_name(summary_key), mean_val, 0, now_ms))
             for stat_key in ("mean", "std", "n_seeds"):
                 fval = _finite_float(row.get(stat_key))
                 if fval is not None:
@@ -824,9 +818,7 @@ def publish_campaign_to_mlflow(
 
         backend.log_batch(pol_run_id, metrics=pol_metrics, params=pol_params, tags=pol_tags)
         pol_artifacts = {
-            k: v
-            for k, v in all_artifacts.items()
-            if k.startswith(f"policies/{pol}/") and "/seeds/" not in k
+            k: v for k, v in all_artifacts.items() if k.startswith(f"policies/{pol}/") and "/seeds/" not in k
         }
         _upload_selected_artifacts(raw_client, pol_run_id, pol_artifacts, settings=settings, backend=backend)
 

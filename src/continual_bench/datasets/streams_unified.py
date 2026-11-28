@@ -36,6 +36,9 @@ _ALIASES: dict[str, tuple[str, ...]] = {
 }
 
 _PREPARED_FILENAMES: tuple[str, ...] = ("full.parquet", "data.parquet", "data.csv", "full.csv")
+_INSECTS_CSV_DATASETS = frozenset(
+    (*_ALIASES["insects_abrupt_imbalanced"], *_ALIASES["insects_incremental_abrupt_reoccurring_imbalanced"])
+)
 _TARGET_CANDIDATES: tuple[str, ...] = ("label", "target", "y", "class", "Delay")
 _METADATA_COLUMNS: frozenset[str] = frozenset(
     {
@@ -169,9 +172,7 @@ def resolve_dataset_path(
                 if path.is_file():
                     return path
 
-    raise FileNotFoundError(
-        f"Could not locate dataset {name!r}; searched: {', '.join(searched)}"
-    )
+    raise FileNotFoundError(f"Could not locate dataset {name!r}; searched: {', '.join(searched)}")
 
 
 def _canonical_name(name: str) -> str:
@@ -457,9 +458,7 @@ def _arff_rows_split_columns(
     target_key = _resolve_target_column(keys)
     feat_keys = [k for k in keys if k != target_key and str(k).strip().lower() not in _METADATA_COLUMNS]
     nom_keys = [
-        k
-        for k in feat_keys
-        if not isinstance(rows[0][k], (int, float)) or isinstance(rows[0][k], bool)
+        k for k in feat_keys if not isinstance(rows[0][k], (int, float)) or isinstance(rows[0][k], bool)
     ]
     num_keys = [k for k in feat_keys if k not in nom_keys]
     y = _encode_target_labels([row[target_key] for row in rows])
@@ -477,7 +476,24 @@ def _arff_rows_split_columns(
     return nominals, numerics, y
 
 
-def _load_generic_raw(path: Path) -> tuple[np.ndarray, np.ndarray]:
+def _read_stream_csv(path: Path, dataset_name: str) -> Any:
+    import pandas as pd
+
+    if dataset_name in _INSECTS_CSV_DATASETS:
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            first_row = next(csv.reader(stream), [])
+        if len(first_row) == 34:
+            try:
+                # The original USP variants start with 33 numeric features and a numeric label.
+                tuple(map(float, first_row))
+            except ValueError:
+                pass
+            else:
+                return pd.read_csv(path, header=None)
+    return pd.read_csv(path)
+
+
+def _load_generic_raw(path: Path, dataset_name: str = "") -> tuple[np.ndarray, np.ndarray]:
     suffix = path.suffix.lower()
     if suffix == ".npz":
         with np.load(path, allow_pickle=False) as data:
@@ -497,10 +513,7 @@ def _load_generic_raw(path: Path) -> tuple[np.ndarray, np.ndarray]:
         df = pd.read_parquet(path)
         return _dataframe_to_xy(df)
     if suffix == ".csv":
-        import pandas as pd
-
-        df = pd.read_csv(path)
-        return _dataframe_to_xy(df)
+        return _dataframe_to_xy(_read_stream_csv(path, dataset_name))
     if suffix == ".arff":
         return _arff_rows_to_xy(list(iter_arff(path)))
     raise ValueError(f"Unsupported dataset file format: {path.suffix}")
@@ -592,9 +605,7 @@ def _partition_into_batches(
         size = batch_size if batch_size is not None else max(1, n_rows // total_batches)
         needed = total_batches * size
         if needed > n_rows:
-            raise ValueError(
-                f"Stream has {n_rows} rows, fewer than {total_batches} * {size} = {needed}"
-            )
+            raise ValueError(f"Stream has {n_rows} rows, fewer than {total_batches} * {size} = {needed}")
         max_start = n_rows - needed
         rng = np.random.default_rng(seed)
         start = int(rng.integers(0, max_start + 1)) if max_start > 0 else 0
@@ -699,20 +710,22 @@ def _load_generic_for_protocol(
         if suffix in (".parquet", ".csv"):
             import pandas as pd
 
-            df = pd.read_parquet(path) if suffix == ".parquet" else pd.read_csv(path)
+            df = (
+                pd.read_parquet(path)
+                if suffix == ".parquet"
+                else _read_stream_csv(path, _canonical_name(spec.name))
+            )
             nominals, numerics, y = _dataframe_split_columns(df)
         else:
             nominals, numerics, y = _arff_rows_split_columns(list(iter_arff(path)))
         offline_rows = int(numerics.shape[0] * (offline_batches / max(1, total_batches)))
         if nominals is not None:
-            X = _encode_cara_mixed_features(
-                nominals, numerics, offline_rows, spec.causal_preprocessing
-            )
+            X = _encode_cara_mixed_features(nominals, numerics, offline_rows, spec.causal_preprocessing)
         else:
             X = _apply_scaler(MinMaxScaler, numerics, offline_rows, spec.causal_preprocessing)
         return X, y
 
-    X, y = _load_generic_raw(path)
+    X, y = _load_generic_raw(path, _canonical_name(spec.name))
     if spec.protocol == "cara" and not issparse(X):
         offline_rows = int(X.shape[0] * (offline_batches / max(1, total_batches)))
         X = _apply_scaler(MinMaxScaler, X, offline_rows, spec.causal_preprocessing)
@@ -785,18 +798,12 @@ def load_stream_batches(
         if spec.protocol == "cara":
             offline_rows = int(X.shape[0] * (offline_batches / max(1, total_batches)))
             X = _apply_scaler(MinMaxScaler, X, offline_rows, spec.causal_preprocessing)
-            raw_batches = _partition_into_batches(
-                X, y, total_batches, spec.batch_size, "cara", spec.seed
-            )
+            raw_batches = _partition_into_batches(X, y, total_batches, spec.batch_size, "cara", spec.seed)
         elif spec.protocol == "upf":
             batch_size = spec.batch_size or 2000
-            raw_batches = _partition_into_batches(
-                X, y, total_batches, batch_size, "upf", spec.seed
-            )
+            raw_batches = _partition_into_batches(X, y, total_batches, batch_size, "upf", spec.seed)
         else:
-            raw_batches = _partition_into_batches(
-                X, y, total_batches, spec.batch_size, "custom", spec.seed
-            )
+            raw_batches = _partition_into_batches(X, y, total_batches, spec.batch_size, "custom", spec.seed)
         return _make_batch_splits(
             raw_batches,
             offline_batches,
@@ -819,9 +826,7 @@ def load_stream_batches(
                 encoded_nom = encoder.fit_transform(nominals)
             X = hstack([encoded_nom, numerics]).tocsr()
             X = _apply_scaler(MaxAbsScaler, X, offline_rows, spec.causal_preprocessing)
-            raw_batches = _partition_into_batches(
-                X, y, total_batches, spec.batch_size, "cara", spec.seed
-            )
+            raw_batches = _partition_into_batches(X, y, total_batches, spec.batch_size, "cara", spec.seed)
         elif spec.protocol == "upf":
             # 7 features: integer-encoded nominals (5) + numeric (2), float32
             encoded = np.empty((nominals.shape[0], 7), dtype=np.float32)
@@ -832,9 +837,7 @@ def load_stream_batches(
                 ]
             encoded[:, 5:7] = numerics.astype(np.float32)
             batch_size = spec.batch_size or 3000
-            raw_batches = _partition_into_batches(
-                encoded, y, total_batches, batch_size, "upf", spec.seed
-            )
+            raw_batches = _partition_into_batches(encoded, y, total_batches, batch_size, "upf", spec.seed)
         else:
             encoded = np.empty((nominals.shape[0], 7), dtype=np.float32)
             for col_idx in range(nominals.shape[1]):
@@ -858,9 +861,7 @@ def load_stream_batches(
 
     # Generic custom / CSV / Parquet / NumPy / ARFF
     X, y = _load_generic_for_protocol(path, spec, offline_batches, total_batches)
-    raw_batches = _partition_into_batches(
-        X, y, total_batches, spec.batch_size, spec.protocol, spec.seed
-    )
+    raw_batches = _partition_into_batches(X, y, total_batches, spec.batch_size, spec.protocol, spec.seed)
     return _make_batch_splits(
         raw_batches,
         offline_batches,
