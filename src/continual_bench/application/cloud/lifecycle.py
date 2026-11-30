@@ -283,6 +283,49 @@ def consolidate(store, campaign_id: str, results=None, *, clock=time.time) -> di
         summary["complete"] = summary["complete"] and complete
     if plan["snapshot"] is not None:
         summary["artifacts_index_uri"] = _publish_zia_comparisons(store, campaign_id, units)
+    if any(u.get("kind") == "matrix_case" for u in plan["units"]):
+        from continual_bench.application.matrix import classify_methodology
+        from continual_bench.core.policies import MAX_RETRAINING_BLOCKS
+
+        groups: dict[str, list[dict]] = {
+            "streaming_incremental": [],
+            "batch_retraining": [],
+            "offline_holdout": [],
+        }
+        retrospective_references: list[dict] = []
+        for entry in units:
+            methodology = classify_methodology(entry.get("labels") or {})
+            entry.update(methodology)
+            groups.setdefault(methodology["methodology_group"], []).append(entry)
+            if methodology["retrospective_reference"]:
+                retrospective_references.append(entry)
+        comparison = {
+            "version": "aws-matrix-comparison-v1",
+            "campaign_id": campaign_id,
+            "execution_stamp": (plan.get("request") or {}).get("execution_stamp"),
+            "complete": summary["complete"],
+            "total": len(units),
+            "succeeded": succeeded,
+            "methodology_groups": {
+                k: {
+                    "count": len(v),
+                    "succeeded": sum(1 for u in v if u.get("status") == "SUCCEEDED"),
+                    "max_retraining_blocks": MAX_RETRAINING_BLOCKS if k == "batch_retraining" else None,
+                    "units": v,
+                }
+                for k, v in groups.items()
+                if v
+            },
+            "retrospective_references": [u["run_id"] for u in retrospective_references],
+        }
+        comparison_key = f"{layout.campaign_prefix(campaign_id)}/comparison.json"
+        put_json(store, comparison_key, comparison)
+        summary["comparison_uri"] = store.uri(comparison_key)
+        summary["methodology_groups"] = {
+            k: {"count": v["count"], "succeeded": v["succeeded"]}
+            for k, v in comparison["methodology_groups"].items()
+        }
+        summary["retrospective_references"] = comparison["retrospective_references"]
     put_json(store, layout.summary_key(campaign_id), summary)
     row = {k: summary[k] for k in ("campaign_id", "release", "succeeded", "total", "complete")}
     row["snapshot_id"] = (plan["snapshot"] or {}).get("id")
@@ -297,6 +340,8 @@ def consolidate(store, campaign_id: str, results=None, *, clock=time.time) -> di
     }
     if "artifacts_index_uri" in summary:
         result["artifacts_index_uri"] = summary["artifacts_index_uri"]
+    if "comparison_uri" in summary:
+        result["comparison_uri"] = summary["comparison_uri"]
     return result
 
 

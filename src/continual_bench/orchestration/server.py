@@ -289,6 +289,230 @@ def perform_campaign_consolidate(payload: dict) -> None:
         atomic_write(directory / "job.json", json.dumps(status, default=str).encode())
 
 
+def _resolve_matrix_plan(payload: dict) -> dict:
+    from continual_bench.application.matrix import (
+        ExperimentMatrix,
+        case_key,
+        classify_methodology,
+        describe,
+        execution_timestamp,
+        matrix_experiment_name,
+    )
+    from continual_bench.config import load_model
+
+    matrix_path = payload.get("matrix_path") or payload.get("config_path")
+    if not matrix_path:
+        raise ValueError("matrix_path is required")
+    matrix = load_model(ExperimentMatrix, str(matrix_path))
+
+    updates: dict = {}
+    base = dict(matrix.base)
+    if payload.get("max_seconds") is not None:
+        base["max_seconds"] = int(payload["max_seconds"])
+    if payload.get("artifact_mode") is not None:
+        base["artifact_mode"] = str(payload["artifact_mode"])
+    if base != matrix.base:
+        updates["base"] = base
+    if payload.get("seeds"):
+        updates["seeds"] = tuple(int(s) for s in payload["seeds"])
+    if payload.get("policies"):
+        allowed = set(str(p) for p in payload["policies"])
+        filtered = tuple(s for s in matrix.strategies if s.policy.name in allowed)
+        if not filtered:
+            raise ValueError(f"no matrix strategies match policies={sorted(allowed)}")
+        updates["strategies"] = filtered
+    if updates:
+        matrix = matrix.model_copy(update=updates)
+
+    plan = matrix.plan()
+    matrix_id = plan["matrix"]
+    stamp = str(payload.get("execution_stamp") or execution_timestamp())
+    mlflow_experiment = str(
+        payload.get("mlflow_experiment") or matrix_experiment_name(matrix.name, execution_stamp=stamp)
+    )
+    state_root = str(
+        payload.get("state") or os.environ.get("BENCH_MATRIX_STATE") or (ROOT.parent / "matrices")
+    )
+    cache_dir = str(payload.get("cache") or os.environ.get("BENCH_DATASETS", "state/datasets"))
+    services = bool(payload.get("services", True))
+
+    cases = []
+    for cfg in plan["cases"]:
+        c_key = case_key(cfg)
+        coords = describe(cfg)
+        cases.append(
+            {
+                "case_key": c_key,
+                "evaluator": plan["evaluator"],
+                "config": cfg.model_dump(mode="json"),
+                "describe": coords,
+                "methodology": classify_methodology(coords),
+                "matrix_id": matrix_id,
+                "matrix_name": matrix.name,
+                "state": state_root,
+                "cache": cache_dir,
+                "services": services,
+                "execution_stamp": stamp,
+                "mlflow_experiment": mlflow_experiment,
+            }
+        )
+    return {
+        "matrix_id": matrix_id,
+        "matrix_name": matrix.name,
+        "evaluator": plan["evaluator"],
+        "execution_stamp": stamp,
+        "mlflow_experiment": mlflow_experiment,
+        "state": state_root,
+        "cache": cache_dir,
+        "services": services,
+        "matrix": matrix.model_dump(mode="json"),
+        "skipped": plan["skipped"],
+        "cases": cases,
+    }
+
+
+def _publish_matrix_consolidation(experiment_name: str, matrix_dir: Path, journal: dict) -> dict | None:
+    try:
+        from mlflow.tracking import MlflowClient
+    except ImportError:
+        return None
+    client = MlflowClient()
+    exp = client.get_experiment_by_name(experiment_name)
+    exp_id = exp.experiment_id if exp is not None else client.create_experiment(experiment_name)
+    run = client.create_run(
+        exp_id,
+        tags={
+            "mlflow.runName": f"consolidate-{journal.get('execution_stamp', 'matrix')}",
+            "cb-run-role": "matrix_consolidation",
+            "cb-matrix-complete": str(bool(journal.get("complete"))).lower(),
+        },
+    )
+    run_id = run.info.run_id
+    try:
+        for name in ("matrix.json", "summary.json", "comparison.json"):
+            artifact = matrix_dir / name
+            if artifact.is_file():
+                client.log_artifact(run_id, str(artifact))
+        client.set_terminated(run_id, "FINISHED" if journal.get("complete") else "FAILED")
+    except Exception:
+        client.set_terminated(run_id, "FAILED")
+        raise
+    return {"mlflow_run_id": run_id, "mlflow_experiment_id": exp_id, "experiment_name": experiment_name}
+
+
+def perform_matrix_case(payload: dict) -> None:
+    from continual_bench.application.matrix import (
+        _execute_case,
+        _headline,
+        _publish_local_case,
+        classify_methodology,
+        describe,
+    )
+    from continual_bench.config import Config, EpochConfig, TypedConfig
+
+    job_key = campaign_identity(payload)
+    case_root = ROOT / "matrix_cases"
+    directory = case_root / job_key
+    directory.mkdir(parents=True, exist_ok=True)
+    status: dict = {
+        "case_key": job_key,
+        "logical_case_key": payload.get("case_key"),
+        "status": "running",
+        "started_at": time.time(),
+    }
+    atomic_write(directory / "job.json", json.dumps(status).encode())
+    try:
+        evaluator = payload["evaluator"]
+        schema = {"binary": Config, "typed": TypedConfig, "epochs": EpochConfig}[evaluator]
+        config = schema.model_validate(payload["config"])
+        matrix_id = str(payload["matrix_id"])
+        matrix_name = str(payload.get("matrix_name") or matrix_id)
+        state_root = Path(
+            payload.get("state") or os.environ.get("BENCH_MATRIX_STATE") or (ROOT.parent / "matrices")
+        )
+        matrix_dir = state_root / matrix_id
+        cache = str(payload.get("cache") or os.environ.get("BENCH_DATASETS", "state/datasets"))
+        services = bool(payload.get("services", False))
+        mlflow_experiment = payload.get("mlflow_experiment")
+        execution_stamp = payload.get("execution_stamp")
+
+        report = _execute_case(config, matrix_dir, cache, None)
+        run_key = report["run_key"]
+        report_file = "epoch-report.json" if evaluator == "epochs" else "report.json"
+        report_path = matrix_dir / evaluator / run_key / report_file
+        tracking = None
+        if services:
+            tracking = _publish_local_case(
+                matrix_dir,
+                matrix_name,
+                config,
+                report,
+                experiment_name=mlflow_experiment,
+                execution_stamp=execution_stamp,
+            )
+        coords = describe(config)
+        status.update(
+            status="succeeded",
+            evaluator=evaluator,
+            run_key=run_key,
+            report_path=str(report_path),
+            describe=coords,
+            methodology=classify_methodology(coords),
+            metrics=_headline(report),
+            **({"tracking": tracking} if tracking else {}),
+        )
+    except Exception as error:
+        status.update(status="failed", error=f"{type(error).__name__}: {error}")
+    finally:
+        status["finished_at"] = time.time()
+        atomic_write(directory / "job.json", json.dumps(status, default=str).encode())
+
+
+def perform_matrix_consolidate(payload: dict) -> None:
+    from continual_bench.application.matrix import consolidate_matrix_reports
+
+    identity = campaign_identity(payload)
+    cons_root = ROOT / "matrix_consolidate"
+    directory = cons_root / identity
+    directory.mkdir(parents=True, exist_ok=True)
+    status: dict = {"consolidate_key": identity, "status": "running", "started_at": time.time()}
+    atomic_write(directory / "job.json", json.dumps(status).encode())
+    try:
+        matrix_id = str(payload["matrix_id"])
+        state_root = Path(
+            payload.get("state") or os.environ.get("BENCH_MATRIX_STATE") or (ROOT.parent / "matrices")
+        )
+        matrix_dir = state_root / matrix_id
+        journal = consolidate_matrix_reports(
+            payload["matrix"],
+            matrix_dir,
+            list(payload.get("case_results") or []),
+            skipped=list(payload.get("skipped") or []),
+            execution_stamp=payload.get("execution_stamp"),
+            mlflow_experiment=payload.get("mlflow_experiment"),
+        )
+        mlflow_receipt = None
+        if payload.get("services"):
+            mlflow_receipt = _publish_matrix_consolidation(journal["mlflow_experiment"], matrix_dir, journal)
+        status.update(
+            status="succeeded",
+            matrix_id=matrix_id,
+            complete=journal["complete"],
+            total=len(journal["cases"]),
+            succeeded=sum(1 for c in journal["cases"].values() if c.get("status") == "passed"),
+            matrix_json_path=str(matrix_dir / "matrix.json"),
+            summary_json_path=str(matrix_dir / "summary.json"),
+            comparison_json_path=str(matrix_dir / "comparison.json"),
+            mlflow_experiment=journal["mlflow_experiment"],
+            **({"mlflow_receipt": mlflow_receipt} if mlflow_receipt else {}),
+        )
+    except Exception as error:
+        status.update(status="failed", error=f"{type(error).__name__}: {error}")
+    finally:
+        status["finished_at"] = time.time()
+        atomic_write(directory / "job.json", json.dumps(status, default=str).encode())
+
+
 def health_snapshot():
     with GUARD:
         return {
@@ -444,7 +668,14 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(200, health_snapshot())
             return
         prefix, _, identity = self.path.rpartition("/")
-        if prefix in ("/runs", "/campaigns", "/campaign-seeds", "/campaign-consolidate"):
+        if prefix in (
+            "/runs",
+            "/campaigns",
+            "/campaign-seeds",
+            "/campaign-consolidate",
+            "/matrix-cases",
+            "/matrix-consolidate",
+        ):
             if len(identity) == 24 and all(c in "0123456789abcdef" for c in identity):
                 root = ROOT
                 if prefix == "/campaigns":
@@ -453,6 +684,10 @@ class Handler(BaseHTTPRequestHandler):
                     root = ROOT / "campaign_seeds"
                 elif prefix == "/campaign-consolidate":
                     root = ROOT / "campaign_consolidate"
+                elif prefix == "/matrix-cases":
+                    root = ROOT / "matrix_cases"
+                elif prefix == "/matrix-consolidate":
+                    root = ROOT / "matrix_consolidate"
                 path = root / identity / "job.json"
                 if path.exists():
                     self.respond(200, json.loads(path.read_text()))
@@ -466,14 +701,45 @@ class Handler(BaseHTTPRequestHandler):
             "/campaign-plan",
             "/campaign-seeds",
             "/campaign-consolidate",
+            "/matrix-plan",
+            "/matrix-cases",
+            "/matrix-consolidate",
         ):
             self.respond(404, {"error": "not_found"})
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 65536:
-                raise ValueError("body size must be 1..65536")
+            if not 0 < length <= 4_194_304:
+                raise ValueError("body size must be 1..4194304")
             payload = self.rfile.read(length)
+            if self.path == "/matrix-plan":
+                plan_payload = json.loads(payload)
+                self.respond(200, _resolve_matrix_plan(plan_payload))
+                return
+            if self.path == "/matrix-cases":
+                case_payload = json.loads(payload)
+                case_payload.pop("airflow_task", None)
+                case_key_val = campaign_identity(case_payload)
+                code, status = submit_job(
+                    ROOT / "matrix_cases",
+                    case_key_val,
+                    case_payload,
+                    perform_matrix_case,
+                    key_field="case_key",
+                )
+                self.respond(code, status)
+                return
+            if self.path == "/matrix-consolidate":
+                cons_payload = json.loads(payload)
+                code, status = submit_job(
+                    ROOT / "matrix_consolidate",
+                    campaign_identity(cons_payload),
+                    cons_payload,
+                    perform_matrix_consolidate,
+                    key_field="consolidate_key",
+                )
+                self.respond(code, status)
+                return
             if self.path == "/campaign-plan":
                 plan_payload = json.loads(payload)
                 cfg = _resolve_campaign_config(plan_payload)

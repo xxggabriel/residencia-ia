@@ -274,7 +274,15 @@ def _matrix_units(request, release, project_root):
             ).plan()
             configs, matrix_id = plan["cases"], plan["matrix"]
     else:
-        plan = load_model(ExperimentMatrix, str(Path(project_root) / request.matrix.path)).plan()
+        loaded = load_model(ExperimentMatrix, str(Path(project_root) / request.matrix.path))
+        base = dict(loaded.base)
+        if getattr(request.matrix, "max_seconds", None) is not None:
+            base["max_seconds"] = request.matrix.max_seconds
+        if getattr(request.matrix, "artifact_mode", None) is not None:
+            base["artifact_mode"] = request.matrix.artifact_mode
+        if base != loaded.base:
+            loaded = loaded.model_copy(update={"base": base})
+        plan = loaded.plan()
         configs, matrix_id = plan["cases"], plan["matrix"]
     missing = {
         describe(config)["dataset"]
@@ -306,6 +314,10 @@ def _matrix_units(request, release, project_root):
         }
         if family not in OFFLINE_MATRIX_FAMILIES:
             params["source_sha256"] = request.source_digests[coordinates["dataset"]]
+        if request.execution_stamp:
+            params["execution_stamp"] = request.execution_stamp
+        if request.mlflow_experiment:
+            params["mlflow_experiment"] = request.mlflow_experiment
         labels = {k: str(v) for k, v in coordinates.items() if v is not None}
         yield "matrix_case", params, labels, {"matrix": matrix_id}
 

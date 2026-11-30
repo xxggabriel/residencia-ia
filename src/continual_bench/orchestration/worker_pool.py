@@ -100,6 +100,8 @@ class WorkerPool:
             "/campaigns",
             "/campaign-seeds",
             "/campaign-consolidate",
+            "/matrix-cases",
+            "/matrix-consolidate",
         }
         if (
             prefix not in allowed_prefixes
@@ -121,6 +123,9 @@ class WorkerPool:
             "/campaign-plan",
             "/campaign-seeds",
             "/campaign-consolidate",
+            "/matrix-plan",
+            "/matrix-cases",
+            "/matrix-consolidate",
         }:
             return 404, {"error": "not_found"}
         # Serialize placement, not execution. Admission reserves the backend slot before replying.
@@ -158,8 +163,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 65536:
-                raise ValueError("body size must be 1..65536")
+            if not 0 < length <= 4_194_304:
+                raise ValueError("body size must be 1..4194304")
             body = self.rfile.read(length)
             json.loads(body)
         except (ValueError, UnicodeDecodeError) as error:

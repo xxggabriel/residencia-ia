@@ -20,6 +20,10 @@ x-airflow-env: &airflow-env
   AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
   AIRFLOW__CORE__PARALLELISM: "8"
   AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+  BENCH_WORKER_URL: http://worker:8088
+  BENCH_DATASETS: /state/datasets
+  BENCH_MATRIX_STATE: /state/matrices
+  MLFLOW_TRACKING_URI: http://mlflow:5000
 
 x-airflow: &airflow
   <<: *common
@@ -38,7 +42,9 @@ x-worker-env: &worker-env
   BENCH_SAVE_MODEL_CHECKPOINTS: ${BENCH_SAVE_MODEL_CHECKPOINTS:-false}
   BENCH_GENERATE_PLOTS: ${BENCH_GENERATE_PLOTS:-false}
   BENCH_STATE: /state/runs
+  BENCH_MATRIX_STATE: /state/matrices
   BENCH_DATASETS: /state/datasets
+  BENCH_WORKER_URL: http://worker:8088
   # Exactly one run in each independently limited execution container.
   BENCH_CONCURRENCY: "1"
   OMP_NUM_THREADS: "1"
@@ -165,6 +171,7 @@ services:
     command: [python, -m, continual_bench.orchestration.worker_pool]
     environment:
       BENCH_WORKER_URLS: "http://worker-1:8088,http://worker-2:8088,http://worker-3:8088,http://worker-4:8088,http://worker-5:8088,http://worker-6:8088,http://worker-7:8088,http://worker-8:8088"
+      BENCH_SHARED_TRACKING: "true"
     depends_on:
       worker-1: {condition: service_healthy}
       worker-2: {condition: service_healthy}
@@ -191,7 +198,11 @@ services:
       <<: *worker-env
       BENCH_EVENT_SPOOL: /event-spool/events.sqlite3
       BENCH_LOG_ENVIRONMENT: ${BENCH_LOG_ENVIRONMENT:-homelab}
-    volumes: [worker-data:/state, event-spool:/event-spool]
+    volumes:
+      - worker-data:/state
+      - datasets-cache:/state/datasets
+      - matrix-state:/state/matrices
+      - event-spool:/event-spool
     depends_on:
       storage-init: {condition: service_completed_successfully}
       kafka: {condition: service_healthy}
@@ -203,9 +214,9 @@ services:
       retries: 12
     # Each execution owns this budget; the pool has eight independent containers.
     # Keep aligned with CostConfig.aws and configs/base/tracking.yaml.
-    mem_limit: 2g
-    memswap_limit: 2g
-    cpus: 1
+    mem_limit: ${BENCH_WORKER_MEM_LIMIT:-3g}
+    memswap_limit: ${BENCH_WORKER_MEM_LIMIT:-3g}
+    cpus: ${BENCH_WORKER_CPUS:-1}
     pids_limit: 768
 
   worker-2:
@@ -360,6 +371,8 @@ volumes:
   kafka-data:
   mlflow-data:
   worker-data:
+  datasets-cache:
+  matrix-state:
   airflow-logs:
   event-spool:
   graylog-mongo:
