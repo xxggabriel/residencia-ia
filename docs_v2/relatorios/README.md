@@ -42,6 +42,16 @@ Os relatórios são organizados por **tema**, e em cada tema os dois protocolos 
 | 7 | [Evolução temporal e obsolescência](07-Evolucao-Temporal-e-Obsolescencia.md) | O que acontece lote a lote e se a obsolescência antecipa o erro |
 | 8 | [Comparação com os artigos de referência](08-Comparacao-com-Artigos.md) | Os resultados concordam com os publicados? |
 | 9 | [Síntese, recomendações e limitações](09-Sintese-e-Recomendacoes.md) | Qual política usar em cada cenário e o que os dados não permitem afirmar |
+| 10 | [Piloto INSECTS: avaliação prequential por evento e por lote](10-INSECTS-Piloto-Prequential.md) | Como as políticas se comportam executadas no motor prequential, com rótulos atrasados e retreino real |
+
+## Piloto INSECTS no motor prequential
+
+O [relatório 10](10-INSECTS-Piloto-Prequential.md) analisa a matriz `insects-pilot` (`evidencias/insects-pilot-full/`). Ela executa Congelado, ADWIN, CARA, UPF e Oracle dentro do motor prequential, com regressão logística online, tarefa binária (classe 2 contra as demais), rótulos com atraso de 3 eventos e retreino real no fluxo. As métricas são recalculadas numa coorte comum, porque as políticas em lote só são pontuadas após a calibração.
+
+- **ADWIN foi a melhor estratégia do piloto** nos dois fluxos: acurácia de 0,851 (abrupto) e 0,825 (recorrente), igual ou acima do Oracle.
+- **CARA e UPF ficam no nível do Congelado no INSECTS abrupto** (0,811 e 0,809 contra 0,807): só retreinam em fronteiras de blocos de 15 a 19 mil eventos.
+- **No INSECTS recorrente, retreinar é indispensável:** o Congelado cai para 0,614 de acurácia.
+- **O limiar de decisão importa tanto quanto a política:** no cenário de custos da matriz (FN = 39 × FP), usar o limiar de Bayes em vez de 0,5 reduz o custo de erros de 3,6 a 6,2 vezes.
 
 ## Tabela-resumo
 
@@ -56,7 +66,7 @@ As três políticas com menor excesso de custo sobre o Oracle, por campanha (Ora
 
 ## Como regenerar
 
-As 31 figuras (SVG) e as 11 tabelas (CSV) destes relatórios são derivadas apenas dos arquivos de `evidencias/homelab/`:
+As 31 figuras (SVG) e as 11 tabelas (CSV) dos relatórios 1 a 9 são derivadas apenas dos arquivos de `evidencias/homelab/`:
 
 ```bash
 uv run python scripts/generate_evidencias_relatorios_plots.py
@@ -75,7 +85,13 @@ uv run python scripts/generate_evidencias_relatorios_plots.py
 | `dados/cara-ganho-por-segmento.csv` | Ganho de acurácia sobre o Congelado por quinto do fluxo |
 | `dados/artigos-comparacao.csv`, `dados/artigos-concordancia.csv` | Valores publicados × observados |
 
-As figuras no formato de notebook ficam em `evidencias/plots/` e são geradas por `uv run python scripts/generate_evidencias_notebook_plots.py`. Para gerar também cópias PNG das figuras dos relatórios, defina `RELATORIOS_PNG_PREVIEW=<diretório>`.
+As 8 figuras e as 4 tabelas do relatório 10 (`figuras/08-insects-piloto/`, `dados/insects-piloto-*.csv`) são versionadas. Para regenerá-las, a execução bruta do piloto precisa estar disponível localmente em `evidencias/insects-pilot-full/latest/`.
+
+```bash
+uv run python scripts/generate_insects_pilot_plots.py
+```
+
+Cada script remove e recria apenas as próprias pastas de figuras. As figuras no formato de notebook ficam em `evidencias/plots/` e são geradas por `uv run python scripts/generate_evidencias_notebook_plots.py`. Para gerar também cópias PNG das figuras dos relatórios, defina `RELATORIOS_PNG_PREVIEW=<diretório>`.
 
 ## Convenções
 

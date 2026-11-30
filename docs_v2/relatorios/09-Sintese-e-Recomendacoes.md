@@ -1,6 +1,6 @@
 # 9. Síntese, recomendações e limitações
 
-[← Comparação com os artigos](08-Comparacao-com-Artigos.md) · [Índice](README.md)
+[← Comparação com os artigos](08-Comparacao-com-Artigos.md) · [Índice](README.md) · [Próximo: piloto INSECTS →](10-INSECTS-Piloto-Prequential.md)
 
 Este relatório reúne os resultados das oito campanhas em um perfil de cada política, transforma esse perfil em recomendações práticas e registra o que os dados permitem e não permitem afirmar.
 

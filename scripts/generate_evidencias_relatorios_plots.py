@@ -146,6 +146,16 @@ PANEL_ROWS = [
     ("KSWIN α=0,50", {"upf": "kswin_50"}),
 ]
 
+OWN_FIGURE_DIRS = (
+    "00-visao-geral",
+    "01-custo",
+    "02-qualidade",
+    "03-retreinos-e-esforco",
+    "04-drift",
+    "05-precos-e-regimes",
+    "06-evolucao",
+    "07-artigos",
+)
 SOURCE = "Fonte: evidencias/homelab · média de 3 seeds (41, 42, 43)"
 
 
@@ -217,6 +227,7 @@ def apply_style() -> None:
             "svg.fonttype": "path",
             "lines.solid_capstyle": "round",
             "figure.max_open_warning": 0,
+            "svg.hashsalt": "continual-bench-relatorios",
         }
     )
 
@@ -513,7 +524,7 @@ def proto_row_label(fig, ax, proto: str) -> None:
 def save(fig, rel: str) -> None:
     target = OUT / rel
     target.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(target, format="svg")
+    fig.savefig(target, format="svg", metadata={"Date": None})
     preview = os.environ.get("RELATORIOS_PNG_PREVIEW")
     if preview:
         png = Path(preview) / rel.replace("/", "__").replace(".svg", ".png")
@@ -2600,9 +2611,11 @@ def write_tables() -> None:
 
 def main() -> None:
     apply_style()
-    for d in (OUT, DATA_OUT):
-        if d.exists():
-            shutil.rmtree(d)
+    # Remove só as pastas de figuras geradas por este script (as demais, como 08-insects-piloto, são de
+    # scripts/generate_insects_pilot_plots.py). As tabelas são sobrescritas.
+    for sub in OWN_FIGURE_DIRS:
+        if (OUT / sub).exists():
+            shutil.rmtree(OUT / sub)
     print("Figuras:")
     fig_scorecard()
     fig_dimension_profile()
