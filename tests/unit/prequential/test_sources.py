@@ -20,10 +20,10 @@ CONFIGS = Path(__file__).parents[3] / "configs" / "campaigns" / "prequential"
     [
         ("airlines-upf", 8, 3000, 2),
         ("electricity-upf", 8, 2000, 2),
-        ("insects-abrupt-streaming", 36, 5274, 6),
-        ("insects-reoccurring-streaming", 46, 2043, 6),
-        ("insects-abrupt-retraining", 35, 5275, 6),
-        ("insects-reoccurring-retraining", 45, 2044, 6),
+        ("insects-abrupt-streaming", 36, 2274, 6),
+        ("insects-reoccurring-streaming", 45, 6999, 6),
+        ("insects-abrupt-retraining", 35, 2275, 6),
+        ("insects-reoccurring-retraining", 44, 7000, 6),
         ("zia-fraud", 199, 250000, 2),
         ("zia-ecommerce", 199, 250000, 2),
         ("zia-social", 399, 250000, 4),
@@ -40,6 +40,33 @@ def test_versioned_source_plans_have_fixed_geometry(file, batches, tail, classes
     assert plan["geometry"]["snapshot_triangle_pairs"] == batches * (batches - 1) // 2
     assert len(plan["config"]["dataset"]["classes"]) == classes
     assert {unit["seed"] for unit in plan["units"]} == {42, 43, 44}
+
+
+@pytest.mark.parametrize(
+    ("profile", "end", "checkpoints"),
+    [
+        ("airlines-upf", 45000, [1, 4, 7]),
+        ("electricity-upf", 30000, [1, 4, 7]),
+        ("insects-abrupt-streaming", 352275, [7, 19, 35]),
+        ("insects-abrupt-retraining", 352275, [6, 18, 34]),
+        ("insects-reoccurring-streaming", 447000, [13, 28, 44]),
+        ("insects-reoccurring-retraining", 447000, [12, 27, 43]),
+    ],
+)
+def test_real_profiles_configure_disjoint_continual_probes(profile, end, checkpoints):
+    plan = build_plan(load_campaign(CONFIGS / f"{profile}.yaml"))
+    config = plan["config"]
+    protocol = config["protocol"]
+    assert protocol["evaluation_end"] == end
+    assert all(point < end for point in config["dataset"].get("changepoints", []))
+    cohorts = [f"temporal_probe_{index}" for index in range(1, 4)]
+    assert protocol["retention_ranges"] == {
+        name: [end + index * 1000, end + (index + 1) * 1000] for index, name in enumerate(cohorts)
+    }
+    assert protocol["continual_task_probes"] == dict(zip(cohorts, checkpoints, strict=True))
+    assert checkpoints[-1] == plan["geometry"]["batches"] - 1
+    assert protocol["continual_initial_baseline"] == "uniform_canonical_argmax"
+    assert protocol["continual_joint_baseline"] is True
 
 
 def _raw_zia_fixture(name, root, monkeypatch):
