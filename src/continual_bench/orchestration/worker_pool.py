@@ -94,17 +94,8 @@ class WorkerPool:
             }
         # Job status lives on the volume shared by all execution containers.
         prefix, _, identity = path.rpartition("/")
-        allowed_prefixes = {
-            "/runs",
-            "/epoch-runs",
-            "/campaigns",
-            "/campaign-seeds",
-            "/campaign-consolidate",
-            "/matrix-cases",
-            "/matrix-consolidate",
-        }
         if (
-            prefix not in allowed_prefixes
+            prefix not in {"/runs", "/epoch-runs", "/zia-runs"}
             or len(identity) != 24
             or any(c not in "0123456789abcdef" for c in identity)
         ):
@@ -116,17 +107,7 @@ class WorkerPool:
         return 503, {"error": "no_available_worker"}
 
     def submit(self, path, body):
-        if path not in {
-            "/runs",
-            "/epoch-runs",
-            "/campaigns",
-            "/campaign-plan",
-            "/campaign-seeds",
-            "/campaign-consolidate",
-            "/matrix-plan",
-            "/matrix-cases",
-            "/matrix-consolidate",
-        }:
+        if path not in {"/runs", "/epoch-runs", "/zia-runs"}:
             return 404, {"error": "not_found"}
         # Serialize placement, not execution. Admission reserves the backend slot before replying.
         with self.guard:
@@ -163,8 +144,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 4_194_304:
-                raise ValueError("body size must be 1..4194304")
+            if not 0 < length <= 65536:
+                raise ValueError("body size must be 1..65536")
             body = self.rfile.read(length)
             json.loads(body)
         except (ValueError, UnicodeDecodeError) as error:

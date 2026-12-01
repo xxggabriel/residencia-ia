@@ -23,7 +23,6 @@ from river import linear_model, optim, preprocessing, tree, utils
 from continual_bench.core.contracts import DecisionContext, Event
 from continual_bench.core.metrics import Metrics
 from continual_bench.core.observability import OnlineObservability
-from continual_bench.core.policies import MAX_RETRAINING_BLOCKS as MAX_RETRAINING_BLOCKS
 from continual_bench.models.linear import RiverModel
 from continual_bench.models.tree import HoeffdingTreeModel
 from continual_bench.retraining import PerformanceMatrix, SimResult, build_matrix, simulate
@@ -39,6 +38,7 @@ from continual_bench.retraining.rules import Oracle
 from .binary import BinaryRun, Outcome, Progress, continual_evaluation
 from .environment import current_rss_bytes
 
+MAX_RETRAINING_BLOCKS = 24
 _SCORE_CHUNK_ROWS = 4096
 _SCORE_WORK_BYTES = 4 * 1024 * 1024
 _RIVER_PREDICT = RiverModel.predict

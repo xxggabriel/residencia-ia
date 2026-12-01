@@ -9,7 +9,7 @@ from pydantic import Field, field_validator, model_validator
 
 from continual_bench.config import Strict
 from continual_bench.core.policies import ZiaPolicy
-from continual_bench.datasets.pinned_stream import DATASETS, FORMAT, SCOPES
+from continual_bench.datasets.zia import DATASETS, FORMAT, SCOPES
 
 CAMPAIGN_ID = r"^[a-z0-9][a-z0-9-]{0,39}$"
 GIT_SHA = r"^[0-9a-f]{40}$"
@@ -196,10 +196,6 @@ class ExperimentMatrixRef(Strict):
 
     kind: Literal["experiment_matrix"] = "experiment_matrix"
     path: str = Field(pattern=r"^configs/matrices/[A-Za-z0-9_.-]+\.ya?ml$")
-    max_seconds: int | None = Field(default=None, ge=10, le=86_400, exclude_if=lambda value: value is None)
-    artifact_mode: Literal["full", "metrics_only"] | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
 
 
 class ProjectSuite(Strict):
@@ -284,12 +280,6 @@ class CampaignRequest(Strict):
     queue_timeout_seconds: int = Field(default=3600, ge=600, le=86_400)
     run_timeout_seconds: int = Field(default=14400, ge=900, le=14 * 24 * 3600)
     tracking: str = Field(default="configs/base/tracking.yaml", pattern=r"^configs/[A-Za-z0-9_./-]+\.ya?ml$")
-    execution_stamp: str | None = Field(
-        default=None, pattern=r"^\d{8}T\d{6}Z$", exclude_if=lambda value: value is None
-    )
-    mlflow_experiment: str | None = Field(
-        default=None, min_length=1, max_length=250, exclude_if=lambda value: value is None
-    )
     notify: bool = True
 
     @model_validator(mode="before")

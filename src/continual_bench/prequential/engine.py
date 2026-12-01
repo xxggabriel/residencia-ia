@@ -12,12 +12,16 @@ from typing import Protocol
 
 import numpy as np
 
-from continual_bench.detectors import make_detector
+from continual_bench.detectors import DETECTORS
 
 from .learners import fit
 from .metrics import quality
 from .plan import REFERENCES, boundaries, digest
 from .sources import Source
+
+
+def make_detector(name, **settings):
+    return DETECTORS.get(name).build(**settings)
 
 
 class Checkpoint(Protocol):

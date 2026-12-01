@@ -455,8 +455,6 @@ class SageMakerMlflowTracker:
         self._recorded_progress: dict[str, set[int]] = {}
         self._known_remote_metrics: set[str] | None = None
         self._rest_endpoint: str | None = None
-        self.execution_stamp: str | None = os.environ.get("BENCH_EXECUTION_STAMP") or None
-        self._mlflow_experiment: str | None = os.environ.get("BENCH_MLFLOW_EXPERIMENT") or None
 
     @property
     def tracking_uri(self) -> str | None:
@@ -499,14 +497,10 @@ class SageMakerMlflowTracker:
 
     @property
     def experiment_name(self) -> str:
-        if self._mlflow_experiment:
-            return sanitize_mlflow_name(self._mlflow_experiment)
         short = self.short_sha
         prefix = f"{short}-" if short else ""
         policy = self.policy or "none"
         raw = f"{prefix}{self.project}-zia-{policy}" if self.project else f"{prefix}zia-{policy}"
-        if self.execution_stamp:
-            raw = f"{raw}_{self.execution_stamp}"
         return sanitize_mlflow_name(raw)
 
     @property

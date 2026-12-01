@@ -1,47 +1,10 @@
 """Vectorized classification rules shared by training and temporal evaluation."""
 
-import math
-
 import numpy as np
-from sklearn.metrics import precision_recall_fscore_support
 
-from continual_bench.core.metrics import Metrics
 from continual_bench.models.observations import classification_quality
 
 SCORE_BINS = 4096
-LABEL_METRICS = ("f1_macro", "f1_weighted", "precision_macro", "recall_macro")
-
-
-def binary_classification_and_calibration_scores(
-    y_true: np.ndarray,
-    y_prob_pos: np.ndarray,
-) -> dict[str, float]:
-    """Compute binary classification, ranking, and calibration metrics from ``core.metrics.Metrics``."""
-    acc = Metrics()
-    for yt, yp in zip(y_true, y_prob_pos, strict=True):
-        p = float(np.clip(float(yp), 0.0, 1.0))
-        acc.add(bool(int(yt) == 1), p)
-    raw = acc.values()
-    out: dict[str, float] = {}
-    for k, v in raw.items():
-        if v is not None and math.isfinite(float(v)):
-            out[k] = float(v)
-    if "average_precision" in out:
-        out["pr_auc"] = out["average_precision"]
-    return out
-
-
-def label_classification_scores(labels, predicted, classes):
-    """Score predicted labels over a fixed class universe, with undefined class scores set to zero."""
-    precision, recall, f1, support = precision_recall_fscore_support(
-        labels, predicted, labels=classes, zero_division=0
-    )
-    return {
-        "f1_macro": float(f1.mean()),
-        "f1_weighted": float(np.average(f1, weights=support)),
-        "precision_macro": float(precision.mean()),
-        "recall_macro": float(recall.mean()),
-    }
 
 
 def decide(probabilities, threshold=0.5):

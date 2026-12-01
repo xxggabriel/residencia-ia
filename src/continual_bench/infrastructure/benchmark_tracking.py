@@ -84,13 +84,10 @@ def benchmark_metric_points(report):
     return points
 
 
-def publish_local_benchmark(directory, report, *, experiment_name, client=None, execution_stamp=None):
+def publish_local_benchmark(directory, report, *, experiment_name, client=None):
     """Publish the completed local report without changing its evaluation protocol."""
     from mlflow.exceptions import MlflowException
     from mlflow.tracking import MlflowClient
-
-    if execution_stamp and not str(experiment_name).endswith(f"_{execution_stamp}"):
-        experiment_name = f"{experiment_name}_{execution_stamp}"
 
     directory = Path(directory)
     retain_models = not metrics_only(report)

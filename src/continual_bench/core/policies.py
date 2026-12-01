@@ -16,7 +16,6 @@ PERMITTED_PARAMS = SCENARIO_PARAMS | {"monitor_window"}
 # Cost-aware model-update policies (CARA, UPF) and the retrospective Oracle decide per *batch* from a
 # performance matrix; the per-sample Engine cannot host them. They live in `continual_bench.retraining`.
 BATCH_POLICY_KINDS = ("cara", "cara_cumulative", "cara_periodic", "upf", "oracle")
-MAX_RETRAINING_BLOCKS = 24
 PRICING_PARAMS = frozenset(
     {"lambda", "custo_retreino_usd", "retrain_duration_seconds", "fargate_billing_mode"}
 )

@@ -1,7 +1,6 @@
 """Live MLflow metrics for a cloud matrix case."""
 
 import math
-import os
 import time
 
 from continual_bench.infrastructure.tracking import AsyncMetricWriter
@@ -14,17 +13,7 @@ FLUSH_POINTS = 500
 
 
 class MatrixMlflowRun(BenchmarkMlflowRun):
-    def __init__(
-        self,
-        unit,
-        attempt_key,
-        job_id,
-        tracking_uri,
-        log,
-        *,
-        execution_stamp=None,
-        mlflow_experiment=None,
-    ):
+    def __init__(self, unit, attempt_key, job_id, tracking_uri, log):
         labels = unit.labels
         super().__init__(
             tracking_uri=tracking_uri,
@@ -42,36 +31,14 @@ class MatrixMlflowRun(BenchmarkMlflowRun):
         self.unit = unit
         self.job_id = job_id
         self.attempt_key = attempt_key
-        self.execution_stamp = (
-            execution_stamp
-            or unit.params.get("execution_stamp")
-            or labels.get("execution_stamp")
-            or os.environ.get("BENCH_EXECUTION_STAMP")
-            or None
-        )
-        self._mlflow_experiment = (
-            mlflow_experiment
-            or unit.params.get("mlflow_experiment")
-            or os.environ.get("BENCH_MLFLOW_EXPERIMENT")
-            or None
-        )
         self.pending = []
         self.last_flush = None
         self.step = 0
 
     @property
     def experiment_name(self):
-        if self._mlflow_experiment:
-            return sanitize_mlflow_name(self._mlflow_experiment)
         short = self.short_sha
         prefix = f"{short}-" if short else ""
-        if self.execution_stamp:
-            base = (
-                f"{prefix}{self.project}-matrix-{self.campaign_id}"
-                if self.project
-                else f"{prefix}matrix-{self.campaign_id}"
-            )
-            return sanitize_mlflow_name(f"{base}_{self.execution_stamp}")
         policy = self.policy or "none"
         raw = f"{prefix}{self.project}-matrix-{policy}" if self.project else f"{prefix}matrix-{policy}"
         return sanitize_mlflow_name(raw)

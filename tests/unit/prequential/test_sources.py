@@ -6,7 +6,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from continual_bench.datasets import pinned_stream as zia
+from continual_bench.datasets import zia
 from continual_bench.infrastructure.object_store import sha256_path
 from continual_bench.prequential.engine import run_unit
 from continual_bench.prequential.plan import build_plan, load_campaign

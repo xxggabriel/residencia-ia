@@ -218,7 +218,7 @@ class _Utf8DiskIds(Sequence[str]):
 
 
 def _zia_contract(dataset):
-    from continual_bench.datasets.pinned_stream import DATASETS, PREQUENTIAL_FORMAT
+    from continual_bench.datasets.zia import DATASETS, PREQUENTIAL_FORMAT
 
     spec = DATASETS[dataset["name"]]
     if (
@@ -329,7 +329,7 @@ def _zia_parquet(dataset, path):
 
 def prepare_zia_campaign(config: dict, root: str | Path, *, scope: str = "full") -> dict:
     """Resolve pinned raw inputs into an immutable prepared campaign or ordered prefix."""
-    from continual_bench.datasets import pinned_stream as zia
+    from continual_bench.datasets import zia
 
     resolved = deepcopy(config)
     dataset = resolved["dataset"]

@@ -9,7 +9,6 @@ from numbers import Integral
 
 import numpy as np
 
-from continual_bench.protocols.common import trapezoid_auc
 from continual_bench.retraining.schedule import alpha_max, optimal_schedule
 
 GRID_POINTS = 10
@@ -157,7 +156,7 @@ def cost_curve(
         "online_updates": int(online_updates),
         "fine_tune_weight": weight,
         "points": points,
-        "cost_auc_raw": trapezoid_auc([point["cost"] for point in points], prices)
+        "cost_auc_raw": float(np.trapezoid([point["cost"] for point in points], prices))
         if len(prices) > 1
         else 0.0,
         "degenerate_auc": len(prices) == 1,
