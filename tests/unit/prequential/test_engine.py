@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from continual_bench.prequential import engine
+from continual_bench.prequential.cli import local_release
 from continual_bench.prequential.learners import fit
 from continual_bench.prequential.metrics import quality
 from continual_bench.prequential.plan import boundaries, build_plan
@@ -202,3 +203,14 @@ def test_dry_plan_id_seeds_and_model_capabilities():
     assert [skip["policy"] for skip in plan["skipped"]] == ["periodic_finetune_recent"]
     assert plan["geometry"]["snapshot_triangle_pairs"] == 10
     assert plan["geometry"]["campaign_factual_rows"] == 102
+
+
+def test_container_provenance_uses_packaged_release_without_git(monkeypatch, tmp_path):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setenv("BENCH_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setenv("BENCH_GIT_REVISION", "e" * 40)
+    (tmp_path / "requirements-aws.lock").write_text("# test dependency lock\n")
+    release = local_release()
+    assert release["git_sha"] == "e" * 40
+    assert release["lockfile"] == "requirements-aws.lock"
+    assert len(release["lockfile_sha256"]) == 64

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import platform
+import shutil
 import subprocess
 import sys
 import uuid
@@ -40,19 +42,25 @@ def configure(parser):
 
 def local_release() -> dict:
     """Capture local runtime provenance including an uncommitted source fingerprint."""
-    root = Path(__file__).resolve().parents[3]
+    deployed_root = os.environ.get("BENCH_PROJECT_ROOT")
+    root = Path(deployed_root) if deployed_root else Path(__file__).resolve().parents[3]
     info = {
         "platform": platform.system(),
         "architecture": platform.machine(),
         "python": platform.python_version(),
     }
-    lockfile = root / "uv.lock"
+    lockfile = root / ("requirements-aws.lock" if deployed_root else "uv.lock")
     if lockfile.is_file():
-        info["lockfile_sha256"] = sha256_path(lockfile)
-    result = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, check=False)
-    if result.returncode == 0:
-        info["git_sha"] = result.stdout.decode().strip()
-        paths = sorted((root / "src/continual_bench").rglob("*.py"))
+        info.update(lockfile=lockfile.name, lockfile_sha256=sha256_path(lockfile))
+    if revision := os.environ.get("BENCH_GIT_REVISION"):
+        info["git_sha"] = revision
+    elif (git := shutil.which("git")) and root.is_dir():
+        result = subprocess.run([git, "rev-parse", "HEAD"], cwd=root, capture_output=True, check=False)
+        if result.returncode == 0:
+            info["git_sha"] = result.stdout.decode().strip()
+    source = root / "src/continual_bench"
+    paths = sorted(source.rglob("*.py"))
+    if paths:
         info["python_source_sha256"] = digest(
             {str(path.relative_to(root)): sha256_path(path) for path in paths}
         )
