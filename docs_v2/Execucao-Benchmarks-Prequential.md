@@ -42,18 +42,21 @@ CFG=configs/campaigns/prequential/smoke.yaml
 CFG_SHA=$(shasum -a 256 "$CFG" | cut -d' ' -f1)
 uv run --frozen continual-bench aws prequential-submit \
   --bucket "$BENCH_BUCKET" --release "$RELEASE_SHA" \
-  --campaign-id prequential-smoke-binary \
   --config "$CFG" --config-sha256 "$CFG_SHA" \
   --max-parallel 2 --max-attempts 1 --max-task-attempts 5 \
   --run-timeout-seconds 900 --queue-timeout-seconds 900 --max-fargate-usd 10 \
   --dry-run
 ```
 
-Use `smoke-multiclass.yaml` e um ID próprio na segunda verificação. O status de cada execução fica disponível por ARN com `aws prequential-status --execution-arn "$EXECUTION_ARN"`. O nome e o input idênticos recuperam a execução Standard em andamento ou reconciliam uma encerrada. Para retomar unidades faltantes de uma execução encerrada, use o mesmo pedido com `--resume "$RESUME_TOKEN"`. O token distingue a nova execução e conserva a identidade do plano. O worker readmite somente unidades pendentes, reaproveita recibos já escritos e restaura checkpoints quando presentes. Veja a [semântica de StartExecution](https://docs.aws.amazon.com/step-functions/latest/apireference/API_StartExecution.html).
+Uma nova submissão usa o nome do arquivo YAML sem a extensão e o horário de início em UTC com precisão de microssegundos, como `smoke--20261201t143025123456z`. Use `--campaign-id` para escolher um nome base. O ID retornado identifica a execução inicial no Step Functions, o prefixo `campaigns/<id>/` no S3 e os jobs do Batch. Os artefatos científicos ficam em `campaigns/<id>/prequential-v1/` e podem ser consultados no Athena com o mesmo ID. A submissão usa uma release com suporte a IDs datados no planejador e no worker.
+
+Use `smoke-multiclass.yaml` para a segunda verificação. Consulte o status com `aws prequential-status --execution-arn "$EXECUTION_ARN"`. Reenvie o mesmo pedido com `--campaign-id "$CAMPAIGN_ID"` usando o ID completo retornado para recuperar a execução anterior. Para retomar unidades faltantes de uma execução encerrada, acrescente `--resume "$RESUME_TOKEN"` ao mesmo pedido. O token distingue a retomada no Step Functions e mantém a data da submissão original, o prefixo S3 e a identidade do plano. O worker readmite somente unidades pendentes, reaproveita recibos já escritos e restaura checkpoints quando presentes. Veja a [semântica de StartExecution](https://docs.aws.amazon.com/step-functions/latest/apireference/API_StartExecution.html).
 
 A publicação da fonte real usa `aws prequential-publish-source --bucket "$BENCH_BUCKET" --config "$CFG" --input "$SOURCE"`. A preparação de um eixo retrospectivo usa `aws prequential-prepare-grid --bucket "$BENCH_BUCKET" --config "$CFG" --release "$RELEASE_SHA" --input "$SOURCE"`; forneça o SHA retornado em `--grid-sha256`. O plano verifica a associação entre eixo, fontes, configuração e release. O worker Oracle lê a superfície correspondente ao seu modelo e seed. As políticas causais recebem a grade de preços e as observações disponíveis nas suas próprias fronteiras.
 
 A DAG manual `benchmark_drift_retraining` recebe bucket, ID da campanha, revisão da release, caminho e digest da configuração, digest opcional do eixo, perfil de recursos, limites de concorrência, tempo, orçamento e retomada. `dry_run` é booleano e começa em `true`. `use_mlflow` é booleano e começa em `false`. Nesse modo o worker ignora URI herdada e usa S3 e Batch. O espelho opcional exige `tracking_uri`. A espera usa o triggerer do Airflow 3. XCom contém referências de execução, plano e consolidação. O perfil `release` verifica a reserva de 1 vCPU e 2048 MiB na definição Batch publicada. O produto entre as tentativas do Batch e as submissões permitidas entra na admissão.
+
+Na DAG, deixe `campaign_id` vazio para usar o nome do YAML. A data usada no ID vem do início da execução da DAG e permanece a mesma nas tentativas do operador. Para retomar, informe o ID completo da campanha anterior e o token em `resume`.
 
 ## Verificações e capacidade
 

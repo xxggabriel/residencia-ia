@@ -1,5 +1,6 @@
 import io
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -106,12 +107,15 @@ def test_preflight_tracks_capacity_and_enforces_retry_budget_without_writes(clou
 
 def test_worker_route_ignores_inherited_mlflow_and_matches_local_science(cloud_case, tmp_path, monkeypatch):
     ctx, request, _release = cloud_case
+    campaign_id = f"{'a' * 40}--20261201t143025123456z"
+    request = request | {"campaign_id": campaign_id}
     published = aws_control.plan_campaign(ctx, {"request": request})
     cloud_plan = get_json(ctx.store, layout.plan_key(request["campaign_id"]))
     plan = cloud_plan["prequential"]
     unit = next(
         item for item in cloud_plan["units"] if item["params"]["prequential_unit"]["policy"] == "online"
     )
+    assert unit["job_name"] == f"cb-{campaign_id}-{unit['run_id']}"
     args = type(
         "Args",
         (),
@@ -138,6 +142,8 @@ def test_worker_route_ignores_inherited_mlflow_and_matches_local_science(cloud_c
     final = get_json(ctx.store, layout.final_key(unit["campaign_id"], unit["run_id"]))
     assert not final["use_mlflow"]
     assert published["scientific_plan"]["uri"] == ctx.store.uri(artifacts.plan_key(plan))
+    assert published["scientific_plan"]["key"] == f"campaigns/{campaign_id}/prequential-v1/plan.json"
+    assert final["scientific_final"]["key"].startswith(f"campaigns/{campaign_id}/prequential-v1/runs/")
 
     from continual_bench.prequential.sources import open_source
 
@@ -285,21 +291,48 @@ def test_named_step_functions_execution_reconciles_closed_and_can_resume():
     states.start_execution.side_effect = start_execution
     params = {
         "dry_run": False,
-        "campaign_id": "stable",
         "bucket": "test",
         "release": "a" * 40,
         "config": str(SMOKE),
         "config_sha256": "a" * 64,
         "max_fargate_usd": 10,
     }
-    first = launch_campaign(params, s3=s3, states=states)
-    duplicate = launch_campaign(params, s3=s3, states=states)
+    started_at = datetime(2026, 12, 1, 11, 30, 25, 123456, tzinfo=timezone(timedelta(hours=-3)))
+    first = launch_campaign(params, started_at=started_at, s3=s3, states=states)
+    campaign_id = "smoke--20261201t143025123456z"
+    assert first["campaign_id"] == campaign_id
+    assert first["execution_arn"].endswith(f":{campaign_id}")
+    assert first["plan_uri"] == f"s3://test/campaigns/{campaign_id}/plan.json"
+    submitted_request = json.loads(states.start_execution.call_args.kwargs["input"])["request"]
+    assert submitted_request["campaign_id"] == campaign_id
+    duplicate = launch_campaign(params, started_at=started_at, s3=s3, states=states)
     assert duplicate["execution_arn"] == first["execution_arn"]
     assert duplicate["status"] == "SUCCEEDED"
     assert duplicate["summary_uri"] == "s3://test/final"
     assert duplicate["reused"]
     assert states.start_execution.call_count == 1
-    resumed = launch_campaign(params | {"resume": "retry-1"}, s3=s3, states=states)
+    explicit_id = params | {"campaign_id": campaign_id}
+    assert launch_campaign(explicit_id, s3=s3, states=states)["reused"]
+    with pytest.raises(ValueError, match="original campaign ID"):
+        launch_campaign(params | {"resume": "retry-1"}, s3=s3, states=states)
+    resumed = launch_campaign(explicit_id | {"resume": "retry-1"}, s3=s3, states=states)
     assert resumed["execution_arn"] != first["execution_arn"]
     assert first["plan_uri"] == resumed["plan_uri"]
     assert states.start_execution.call_count == 2
+    assert launch_campaign(explicit_id | {"resume": "retry-1"}, s3=s3, states=states)["reused"]
+    resumed_name = resumed["execution_arn"].rsplit(":", 1)[-1]
+    assert aws_control._observed_campaign({}, resumed_name) == campaign_id
+
+    later = launch_campaign(params, started_at=started_at + timedelta(microseconds=1), s3=s3, states=states)
+    assert later["plan_uri"] != first["plan_uri"]
+    assert later["execution_arn"] != first["execution_arn"]
+
+    longest = launch_campaign(params | {"campaign_id": "a" * 40}, started_at=started_at, s3=s3, states=states)
+    longest_resume = launch_campaign(
+        params | {"campaign_id": longest["campaign_id"], "resume": "retry"}, s3=s3, states=states
+    )
+    assert len(longest_resume["execution_arn"].rsplit(":", 1)[-1]) == 80
+    legacy_resume = launch_campaign(
+        params | {"campaign_id": "legacy", "resume": "retry"}, s3=s3, states=states
+    )
+    assert legacy_resume["plan_uri"] == "s3://test/campaigns/legacy/plan.json"
