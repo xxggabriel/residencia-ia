@@ -7,6 +7,7 @@ import resource
 import sys
 from collections import deque
 from dataclasses import dataclass
+from pathlib import Path
 from time import perf_counter
 from typing import Protocol
 
@@ -18,6 +19,7 @@ from .learners import fit
 from .metrics import quality
 from .plan import REFERENCES, boundaries, digest
 from .sources import Source
+from .spool import FactualSpool
 
 
 def make_detector(name, **settings):
@@ -29,10 +31,24 @@ class Checkpoint(Protocol):
     def save(self, body: bytes) -> None: ...
 
 
+class DiskCheckpoint(Protocol):
+    directory: Path
+
+    def load(self) -> tuple | None: ...
+    def save(self, fingerprint: tuple, state: dict) -> None: ...
+
+
 @dataclass
 class RunResult:
     tables: dict
-    snapshots: dict[int, bytes]
+    snapshots: dict[int, bytes | Path]
+
+
+def _load_snapshot(snapshot):
+    if isinstance(snapshot, Path):
+        with snapshot.open("rb") as stream:
+            return pickle.load(stream)
+    return pickle.loads(snapshot)
 
 
 def initial_rows(protocol):
@@ -77,7 +93,7 @@ def _write_checkpoint(checkpoint, fingerprint, state):
 
 
 class _Run:
-    def __init__(self, plan, unit, source, prepared=None):
+    def __init__(self, plan, unit, source, prepared=None, directory=None):
         self.config = plan["config"]
         self.protocol = self.config["protocol"]
         self.unit = unit
@@ -93,6 +109,7 @@ class _Run:
         self.policy = unit["policy"]
         self.spec = next(model for model in self.config["models"] if model["name"] == unit["model"])
         self.prepared = prepared
+        self.directory = directory
         self.input_digest = digest(source.metadata)
 
     def train(self, rows, prior=None):
@@ -235,7 +252,14 @@ class _Run:
 
     def snapshot(self, state, learner, *, emitted_at, effective, last_training, kind):
         version = len(state["snapshots"])
-        state["snapshots"][version] = pickle.dumps(learner, protocol=5)
+        if self.directory is None:
+            state["snapshots"][version] = pickle.dumps(learner, protocol=5)
+        else:
+            path = self.directory / "snapshots" / f"{version:08d}.pickle"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("wb") as stream:
+                pickle.dump(learner, stream, protocol=5)
+            state["snapshots"][version] = path
         state["tables"]["versions"].append(
             {
                 "version": version,
@@ -315,7 +339,7 @@ class _Run:
                 train_rows,
                 policy=self.policy,
                 absolute=absolute,
-                load_model=lambda version: pickle.loads(state["snapshots"][version]),
+                load_model=lambda version: _load_snapshot(state["snapshots"][version]),
             )
         return reference.decide(batch, active, view)
 
@@ -392,6 +416,8 @@ class _Run:
                     reason = f"{target}_alarm" if target else "periodic_boundary"
                     tick = perf_counter()
                     prior = state["learner"] if action == "fine_tune" else None
+                    if prior is None:
+                        state["learner"] = None
                     state["learner"] = self.train(rows, prior)
                     state["durations"]["candidate_fit_seconds"] += perf_counter() - tick
                     state["last_training"] = int(rows[-1])
@@ -515,7 +541,7 @@ class _Run:
         tick = perf_counter()
         tables = state["tables"]
         entry = tables["versions"][version]
-        learner = pickle.loads(state["snapshots"][version])
+        learner = _load_snapshot(state["snapshots"][version])
         for batch, (start, end) in enumerate(self.batches):
             if entry["emitted_at"] >= start:
                 continue
@@ -743,7 +769,15 @@ class _Run:
         return scored
 
 
-def run_unit(plan, unit, source: Source, *, checkpoint: Checkpoint | None = None, prepared=None) -> RunResult:
+def run_unit(
+    plan,
+    unit,
+    source: Source,
+    *,
+    checkpoint: Checkpoint | None = None,
+    disk_checkpoint: DiskCheckpoint | None = None,
+    prepared=None,
+) -> RunResult:
     """Evaluate one immutable unit, checkpointing only committed processing boundaries."""
     start = perf_counter()
     if unit not in plan["units"]:
@@ -754,15 +788,53 @@ def run_unit(plan, unit, source: Source, *, checkpoint: Checkpoint | None = None
         from .references import prepare_matrix
 
         prepared = prepare_matrix(plan, source, unit["model"], unit["seed"])
-    run = _Run(plan, unit, source, prepared)
+    if checkpoint is not None and disk_checkpoint is not None:
+        raise ValueError("Specify only one checkpoint backend")
+    directory = disk_checkpoint.directory if disk_checkpoint is not None else None
+    run = _Run(plan, unit, source, prepared, directory)
     fingerprint = (plan["id"], unit["id"], run.input_digest)
-    state = _read_checkpoint(checkpoint, fingerprint) or run.initialize()
+    if disk_checkpoint is None:
+        state = _read_checkpoint(checkpoint, fingerprint) or run.initialize()
+    else:
+        saved = disk_checkpoint.load()
+        if saved is None:
+            state = run.initialize()
+        else:
+            key, state = saved
+            if key != fingerprint:
+                raise ValueError("checkpoint does not match this source, plan and run unit")
+            del saved
+        factual = state["tables"]["factual"]
+        if isinstance(factual, FactualSpool):
+            factual.directory = directory / "factual"
+        else:
+            factual = state["tables"]["factual"] = FactualSpool(directory / "factual", factual)
+            factual.flush()
+        for version, snapshot in state["snapshots"].items():
+            path = directory / "snapshots" / f"{version:08d}.pickle"
+            if isinstance(snapshot, bytes):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(snapshot)
+            state["snapshots"][version] = path
+            del snapshot
+        if state["learner"] is None and state["next_batch"] < len(run.batches):
+            state["learner"] = _load_snapshot(state["snapshots"][state["active"]])
+
+    def save_boundary():
+        if disk_checkpoint is None:
+            _write_checkpoint(checkpoint, fingerprint, state)
+        else:
+            factual.flush()
+            # The active learner is already represented by its archived snapshot.
+            disk_checkpoint.save(fingerprint, state | {"learner": None})
+
     for batch in range(state["next_batch"], len(run.batches)):
         run.factual_batch(state, batch)
-        _write_checkpoint(checkpoint, fingerprint, state)
+        save_boundary()
     run.finish_label_clock(state)
+    state["learner"] = None
     for version in range(state["next_replay"], len(state["snapshots"])):
         run.replay_version(state, version)
-        _write_checkpoint(checkpoint, fingerprint, state)
+        save_boundary()
     run.complete(state, plan["cost_grid"]["alphas"], start)
     return RunResult(state["tables"], state["snapshots"])

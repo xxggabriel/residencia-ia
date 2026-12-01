@@ -199,6 +199,8 @@ def test_benchmark_job_can_read_and_publish_prequential_evidence():
         assert not allows("s3:DeleteObject", key), key
     for key in worker_outputs:
         assert allows("s3:PutObject", key), key
+    assert allows("s3:AbortMultipartUpload", f"{scientific}/models/{'d' * 64}.bin")
+    assert not allows("s3:AbortMultipartUpload", f"{scientific}/plan.json")
     for key in (*read_only, *unrelated):
         assert not allows("s3:PutObject", key), key
     for key in unrelated:

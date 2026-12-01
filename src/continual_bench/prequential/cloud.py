@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import pickle
 import platform
 import re
 import time
@@ -230,13 +231,19 @@ class _CheckpointAdapter:
     def __init__(self, checkpoint, grant):
         self.checkpoint = checkpoint
         self.grant = grant
+        self.directory = checkpoint.output
 
     def load(self):
-        state = self.checkpoint.load()
-        return state["prequential"] if state is not None else None
+        document = self.checkpoint.load()
+        if document is None:
+            return None
+        if "prequential_state" in document:
+            return document.pop("prequential_state")
+        return pickle.loads(document.pop("prequential"))
 
-    def save(self, body):
-        self.checkpoint.save({"prequential": body})
+    def save(self, fingerprint, state):
+        if self.checkpoint.due():
+            self.checkpoint.save({"prequential_state": (fingerprint, state)}, force=True)
         self.grant.check_publication()
 
 
@@ -369,7 +376,7 @@ def execute_unit(store, cloud_unit, workdir: Path, env: dict) -> dict:
                 plan,
                 scientific,
                 source,
-                checkpoint=_CheckpointAdapter(checkpoint, grant),
+                disk_checkpoint=_CheckpointAdapter(checkpoint, grant),
                 prepared=prepared,
             )
             result.tables["resources"].append(
