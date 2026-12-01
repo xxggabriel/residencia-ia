@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections import Counter
 from dataclasses import asdict
 from functools import cache
@@ -12,7 +13,7 @@ from itertools import islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from continual_bench.application.cloud.layout import campaign_prefix
+from continual_bench.application.cloud.layout import PREQUENTIAL_CAMPAIGN_ID, campaign_prefix
 from continual_bench.infrastructure.object_store import (
     ObjectExists,
     clean_key,
@@ -164,8 +165,15 @@ def _component(value):
     return clean_key(value)
 
 
+def _campaign_id(plan):
+    aws_campaign_id = (plan.get("release") or {}).get("aws_campaign_id", "")
+    if re.fullmatch(PREQUENTIAL_CAMPAIGN_ID, aws_campaign_id):
+        return aws_campaign_id
+    return plan["id"]
+
+
 def _root(plan):
-    return f"{campaign_prefix(_component(plan['id']))}/{SCHEMA}"
+    return f"{campaign_prefix(_component(_campaign_id(plan)))}/{SCHEMA}"
 
 
 def plan_key(plan):
@@ -493,7 +501,7 @@ def publish_attempt(store, plan, unit, attempt_id, tables, *, snapshots=None, ex
     if missing or unknown:
         raise ValueError(f"missing tables={sorted(missing)}, unknown tables={sorted(unknown)}")
     context = {
-        "campaign_id": plan["id"],
+        "campaign_id": _campaign_id(plan),
         "run_id": unit["id"],
         **{name: unit[name] for name in _CONTEXT[2:]},
     }
@@ -519,7 +527,7 @@ def publish_attempt(store, plan, unit, attempt_id, tables, *, snapshots=None, ex
     receipt = {
         "schema": SCHEMA,
         "kind": "attempt",
-        "campaign_id": plan["id"],
+        "campaign_id": _campaign_id(plan),
         "unit": unit,
         "attempt": str(attempt_id),
         "plan": plan_ref,
@@ -643,7 +651,7 @@ def consolidate(store, plan):
         "schema": SCHEMA,
         "kind": "campaign",
         "plan": plan_ref,
-        "campaign_id": plan["id"],
+        "campaign_id": _campaign_id(plan),
         "complete": not (missing or invalid),
         "succeeded": len(selected),
         "total": len(plan["units"]),

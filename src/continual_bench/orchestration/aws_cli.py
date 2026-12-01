@@ -564,7 +564,9 @@ def configure(parser: argparse.ArgumentParser):
     add("plan", plan_command, lambda c: c.add_argument("--request", required=True), store=False)
     prequential = add("prequential-submit", submit_prequential, store=False)
     prequential.add_argument("--bucket", default=os.environ.get("BENCH_BUCKET", ""))
-    prequential.add_argument("--campaign-id", required=True)
+    prequential.add_argument(
+        "--campaign-id", help="Optional campaign name, or the full ID of an existing submission"
+    )
     prequential.add_argument("--release", required=True)
     prequential.add_argument("--config", required=True)
     prequential.add_argument("--config-sha256", required=True)

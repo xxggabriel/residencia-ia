@@ -14,7 +14,6 @@ import time
 
 from continual_bench.application.cloud import layout, lifecycle, planning, snapshots
 from continual_bench.application.cloud.contracts import (
-    CAMPAIGN_ID,
     SPOT_BACKEND,
     CampaignRequest,
     DatasetRequest,
@@ -262,8 +261,13 @@ def _observed_campaign(detail, name):
         campaign = json.loads(detail.get("input") or "{}").get("request", {}).get("campaign_id", "")
     except (AttributeError, TypeError, ValueError):
         campaign = ""
-    if isinstance(campaign, str) and re.fullmatch(CAMPAIGN_ID, campaign):
+    if isinstance(campaign, str) and (
+        re.fullmatch(layout.CAMPAIGN_ID, campaign) or re.fullmatch(layout.PREQUENTIAL_CAMPAIGN_ID, campaign)
+    ):
         return campaign
+    for candidate in (name, name.rsplit("--", 1)[0]):
+        if re.fullmatch(layout.PREQUENTIAL_CAMPAIGN_ID, candidate):
+            return candidate
     return name.split("--", 1)[0]
 
 
