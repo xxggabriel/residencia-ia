@@ -120,6 +120,11 @@ scripts/aws/start_campaign.sh infra/examples/campaign-social-smoke.json
 scripts/aws/start_campaign.sh infra/examples/campaign-binary-matrix.json    # matriz existente, Distributed Map
 ```
 
+Os mesmos pedidos JSON podem ser submetidos com `make aws-campaign REQUEST=<arquivo.json>`.
+Para preparar um dataset com um pedido JSON, use `make aws-dataset REQUEST=<arquivo.json>`.
+Ambos aceitam `SUFFIX` para distinguir uma retomada. Para as campanhas YAML com ID datado,
+use os alvos descritos no [guia prequential](../../docs_v2/Execucao-Benchmarks-Prequential.md#aws).
+
 O planejador valida os dados e fixa a release e o digest da imagem. Cada unidade vira um
 job do AWS Batch. O template seleciona `FARGATE_SPOT` por padrão e permite `FARGATE`
 (On-Demand). O Map limita as unidades simultâneas pelo `max_parallel` do pedido ou pelo
