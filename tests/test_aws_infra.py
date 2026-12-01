@@ -160,6 +160,53 @@ def rendered_object_resources(statement, bucket="arn:aws:s3:::fixture-data"):
     return [entry["Fn::Sub"].replace("${DataBucketArn}", bucket) for entry in resources]
 
 
+def test_benchmark_job_can_read_and_publish_prequential_evidence():
+    role = template("modules/execution.yaml")["Resources"]["BenchmarkJobRole"]
+    bucket = "arn:aws:s3:::fixture-data"
+    scientific = f"campaigns/{'a' * 64}/prequential-v1"
+    run = f"{scientific}/runs/unit-id"
+    read_only = (
+        "campaigns/prequential-smoke/plan.json",
+        f"campaigns/prequential-grid/{'b' * 64}/oracle-surfaces/{'c' * 64}.json",
+    )
+    worker_outputs = (
+        f"{scientific}/plan.json",
+        f"{scientific}/models/{'d' * 64}.bin",
+        f"{run}/attempts/attempt-id/tables/metrics/sha/000000.parquet",
+        f"{run}/attempts/attempt-id/receipt.json",
+        f"{run}/final.json",
+    )
+    unrelated = (
+        f"{scientific}/final.json",
+        "campaigns/prequential-smoke/preflight/report.json",
+        "campaigns/prequential-grid/config-sha/axis.json",
+        "campaigns/prequential-smoke/private.txt",
+    )
+
+    def allows(action, key):
+        for statement in statements(role):
+            actions = statement["Action"]
+            actions = actions if isinstance(actions, list) else [actions]
+            if statement["Effect"] == "Allow" and any(fnmatchcase(action, value) for value in actions):
+                resources = rendered_object_resources(statement)
+                if any(fnmatchcase(f"{bucket}/{key}", resource) for resource in resources):
+                    return True
+        return False
+
+    for key in (*read_only, *worker_outputs):
+        assert allows("s3:GetObject", key), key
+        assert allows("s3:GetObjectVersion", key), key
+        assert not allows("s3:DeleteObject", key), key
+    for key in worker_outputs:
+        assert allows("s3:PutObject", key), key
+    assert allows("s3:AbortMultipartUpload", f"{scientific}/models/{'d' * 64}.bin")
+    assert not allows("s3:AbortMultipartUpload", f"{scientific}/plan.json")
+    for key in (*read_only, *unrelated):
+        assert not allows("s3:PutObject", key), key
+    for key in unrelated:
+        assert not allows("s3:GetObject", key), key
+
+
 @pytest.mark.parametrize("dataset", REAL_FULL_STREAMS)
 @pytest.mark.parametrize("filename", PREPARED_STREAM_FILES)
 def test_benchmark_job_reads_manifest_and_parquet_for_each_real_full_stream(dataset, filename):
