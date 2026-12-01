@@ -10,7 +10,13 @@ import time
 from pathlib import Path
 
 from continual_bench.application.cloud import layout, planning
-from continual_bench.application.cloud.contracts import SPOT_BACKEND, RunUnit, run_identity
+from continual_bench.application.cloud.contracts import (
+    BENCHMARK_MEMORY_MIB,
+    BENCHMARK_VCPUS,
+    SPOT_BACKEND,
+    RunUnit,
+    run_identity,
+)
 from continual_bench.application.cloud.costs import attempt_estimate
 from continual_bench.infrastructure.object_store import get_json, put_json_once, sha256_bytes, sha256_path
 
@@ -63,7 +69,10 @@ def inspect_profile(release, profile: dict, *, batch=None) -> dict:
     if container["image"] != release.images["runtime"].uri or job["platformCapabilities"] != ["FARGATE"]:
         raise ValueError("Batch job definition image digest or compute platform differs from the release")
     resources = {item["type"]: item["value"] for item in container["resourceRequirements"]}
-    if (float(resources["VCPU"]), int(resources["MEMORY"])) != (profile["vcpus"], profile["memory_mib"]):
+    requested = profile["vcpus"], profile["memory_mib"]
+    if requested != (BENCHMARK_VCPUS, BENCHMARK_MEMORY_MIB):
+        raise ValueError("Fargate benchmarks require 1 vCPU and 2048 MiB")
+    if (float(resources["VCPU"]), int(resources["MEMORY"])) != requested:
         raise ValueError(f"Configured resources differ from revision-qualified Batch definition {pinned}")
     return {
         "name": "release",

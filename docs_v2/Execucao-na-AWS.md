@@ -92,9 +92,9 @@ Para ativar um módulo, altere a flag no objeto `config/runtime-parameters.json`
 | Parâmetro | Padrão em `root.yaml` | Exemplo de override | Efeito |
 |---|---:|---:|---|
 | `FargateCapacity` | `FARGATE_SPOT` | `FARGATE_SPOT` | Capacidade do ambiente de benchmark; `FARGATE` é On-Demand |
-| `BenchmarkVcpus` / `BenchmarkMemoryMiB` | 2 / 4096 | 2 / 4096 | Reserva por task de benchmark |
+| `BenchmarkVcpus` / `BenchmarkMemoryMiB` | 1 / 2048 | Perfil fixo | Reserva por task de benchmark |
 | `BenchmarkEphemeralGiB` | 50 | 50 | Disco efêmero por task |
-| `MaxVcpus` | 64 | 64 | Teto do ambiente Batch (até 32 tasks de 2 vCPU) |
+| `MaxVcpus` | 64 | 64 | Teto do ambiente Batch (até 64 tasks de 1 vCPU, sujeito à admissão e à capacidade) |
 | `BenchmarkTimeoutSeconds` | 14400 | (não definido) | Prazo por tentativa na job definition |
 | `BenchmarkCheckpointSeconds` | 30 | (não definido) | Intervalo do checkpoint periódico no Spot |
 | `JobAttempts` | 5 | (não definido) | Tentativas da `RetryStrategy` do Batch |
@@ -105,7 +105,7 @@ Para ativar um módulo, altere a flag no objeto `config/runtime-parameters.json`
 | `LogRetentionDays` | 14 | 14 | Retenção dos logs |
 | `MonthlyBudgetUsd` / `AnomalyThresholdUsd` | 100 / 10 | 100 / 10 | Orçamento mensal e limiar de anomalia |
 
-A suíte de quatro streams exige valores diferentes dos padrões em dois pontos: `scripts/aws/run_dataset_campaigns.py` recusa a submissão se a job definition não tiver exatamente 2 vCPU e 4096 MiB em Fargate Spot com teto de 64 vCPU, e se as regras de cancelamento da fila em `RUNNABLE` permitirem menos de 86.400 segundos (`QUEUE_WAIT_SECONDS`). Portanto, para essa suíte, `QueueWaitTimeoutSeconds` precisa ser elevado no arquivo de parâmetros. Campanhas `online` (`learn_one`) de maior porte, como as execuções completas de INSECTS, já foram dimensionadas com `BenchmarkVcpus=4`, `BenchmarkMemoryMiB=16384` e `MaxVcpus=64` (até 16 tasks simultâneas); como a job definition é única, essa configuração e a da suíte (2 vCPU, 4096 MiB) não coexistem.
+O deploy aplica 1 vCPU e 2048 MiB aos benchmarks, inclusive quando o arquivo de overrides no S3 contém o perfil anterior. O coordenador de quatro streams exige essa reserva em Fargate Spot, teto de 64 vCPU e espera de pelo menos 86.400 segundos em `RUNNABLE` para as razões de cancelamento configuradas. Ele preserva a reserva registrada ao consultar execuções históricas.
 
 ## Rede e segurança
 

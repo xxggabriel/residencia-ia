@@ -20,6 +20,8 @@ STREAM_METRICS_PROTOCOL = "ordered-stream-batch-prequential-metrics-v2"
 OFFLINE_MATRIX_FAMILIES = ("river_abrupt", "river_moving", "river_regression")
 # AWS Batch on FARGATE_SPOT; metrics-only attempts restart evaluation without model checkpoints.
 SPOT_BACKEND = "batch-fargate-spot"
+BENCHMARK_VCPUS = 1
+BENCHMARK_MEMORY_MIB = 2048
 
 
 def canonical(value) -> bytes:

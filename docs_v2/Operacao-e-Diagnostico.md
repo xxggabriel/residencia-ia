@@ -162,14 +162,14 @@ Os parâmetros são substituídos no SQL e só aceitam letras, dígitos, `-` e `
 
 A seleção AWS atual (Electricity, Airlines e duas variantes INSECTS) usa o protocolo `ordered-stream-batch-prequential-metrics-v2` com 11 políticas e as seeds 42, 43 e 44: 132 unidades lógicas em oito campanhas, com até 100 épocas e `artifact_mode=metrics_only`. As fontes integrais somam 1.392.014 exemplos (45.312, 539.383, 355.275 e 452.044). A ordem de um stream real é fixa entre seeds, então as três seeds não são três populações independentes.
 
-**Fases.** A fase base tem `frozen`, `drift`, `drift_adwin`, `drift_ddm`, `incremental`, `periodic` e `cara`: 84 unidades. Cada execução CARA gera uma matriz de métricas verificada. Depois que os três resultados CARA de um stream são publicados, a segunda fase executa `cara_cumulative`, `cara_periodic`, `upf` e `oracle`, reutilizando as matrizes (48 unidades). `online` não integra esses pedidos. Cada tarefa reserva 2 vCPU e 4096 MiB em Fargate Spot, em um único ambiente Batch com teto de 64 vCPU (até 32 tarefas simultâneas; as demais esperam na fila e a capacidade Spot real pode reduzir o paralelismo).
+**Fases.** A fase base tem `frozen`, `drift`, `drift_adwin`, `drift_ddm`, `incremental`, `periodic` e `cara`: 84 unidades. Cada execução CARA gera uma matriz de métricas verificada. Depois que os três resultados CARA de um stream são publicados, a segunda fase executa `cara_cumulative`, `cara_periodic`, `upf` e `oracle`, reutilizando as matrizes (48 unidades). `online` não integra esses pedidos. Cada nova tarefa reserva 1 vCPU e 2048 MiB em Fargate Spot. O teto de 64 vCPU do ambiente Batch limita a concorrência total em conjunto com a admissão e a capacidade Spot.
 
 **Coordenador.** `scripts/aws/run_dataset_campaigns.py` recebe pedidos novos e um SHA de release explícito e não faz deploy. Antes da primeira submissão, ele verifica:
 
 - QA completo da matriz declarada (três seeds, métricas reconstruídas, integridade das predições, ausência de arquivos de modelo, catálogo de métricas e marcadores de publicação no rastreamento nativo); o QA local pode cobrir os sete streams e 231 casos, desde que os quatro selecionados estejam completos;
 - vínculo do hash de código do smoke ao recibo da release e sucesso atual do workflow `Build and deploy`, consultado pela CLI do GitHub; o recibo de deploy contém `complete`, `git_sha`, `smoke_code_sha256` e `workflow` (`databaseId`, `headSha`, `status`, `conclusion`);
 - stack concluída, release publicada e imagem por digest compatíveis;
-- job definition Fargate com exatamente 2 vCPU e 4096 MiB, ambiente Spot válido com teto de 64 vCPU e quota regional suficiente;
+- job definition Fargate com exatamente 1 vCPU e 2048 MiB, ambiente Spot válido com teto de 64 vCPU e quota regional suficiente;
 - regras reais de cancelamento da fila em `RUNNABLE` com espera mínima de 86.400 s para as razões de capacidade e configuração (os recibos guardam as regras retornadas e `advance` as confere de novo);
 - uso regional de Fargate: se houver tarefas externas ao ambiente da suíte, a submissão é interrompida.
 

@@ -72,14 +72,13 @@ Parameters:
     Description: FARGATE_SPOT runs resumable benchmark attempts; FARGATE is on-demand.
   BenchmarkVcpus:
     Type: String
-    Default: "2"
-    AllowedValues: ["0.25", "0.5", "1", "2", "4", "8", "16"]
+    Default: "1"
+    AllowedValues: ["1"]
   BenchmarkMemoryMiB:
     Type: Number
-    Default: 4096
-    Description: >-
-      Task memory. Fargate accepts 4096-16384 MiB (1 GiB steps) with 2 vCPU; 2048 MiB is
-      only valid with 0.25, 0.5 or 1 vCPU.
+    Default: 2048
+    AllowedValues: [2048]
+    Description: Memory limit in MiB for each benchmark Fargate task.
   BenchmarkEphemeralGiB:
     Type: Number
     Default: 50
@@ -709,9 +708,9 @@ Resources:
           - {Name: MLFLOW_ASYNC_LOGGING_THREADPOOL_SIZE, Value: "1"}
           - {Name: BENCH_MLFLOW_PUBLISH_CONCURRENCY, Value: "1"}
           - {Name: MLFLOW_ASYNC_LOGGING_BUFFERING_SECONDS, Value: "5"}
-          - {Name: OMP_NUM_THREADS, Value: "2"}
-          - {Name: OPENBLAS_NUM_THREADS, Value: "2"}
-          - {Name: MKL_NUM_THREADS, Value: "2"}
+          - {Name: OMP_NUM_THREADS, Value: !Ref BenchmarkVcpus}
+          - {Name: OPENBLAS_NUM_THREADS, Value: !Ref BenchmarkVcpus}
+          - {Name: MKL_NUM_THREADS, Value: !Ref BenchmarkVcpus}
 
   # ---------------------------------------------------------------- SageMaker MLflow App (serverless, $0/hr fixed cost)
   MlflowAppRole:

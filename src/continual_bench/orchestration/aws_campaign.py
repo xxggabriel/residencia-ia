@@ -14,6 +14,7 @@ import numpy as np
 import yaml
 from scipy.sparse import csr_matrix, issparse
 
+from continual_bench.application.cloud.contracts import BENCHMARK_MEMORY_MIB, BENCHMARK_VCPUS
 from continual_bench.backends.aws import _parse_s3_uri
 from continual_bench.models.training.callbacks import GracefulTerminationHandler
 from continual_bench.protocols.base import CampaignConfig, SpotInterruptedError
@@ -38,16 +39,6 @@ FARGATE_MEMORY_CHOICES: dict[str, tuple[int, ...]] = {
     "4": tuple(range(8192, 30721, 1024)),
     "8": tuple(range(16384, 61441, 4096)),
     "16": tuple(range(32768, 122881, 8192)),
-}
-
-_DEFAULT_MEMORY_FOR_VCPU: dict[str, int] = {
-    "0.25": 512,
-    "0.5": 1024,
-    "1": 2048,
-    "2": 4096,
-    "4": 8192,
-    "8": 16384,
-    "16": 32768,
 }
 
 
@@ -88,29 +79,15 @@ def resolve_campaign_resources(
     vcpus: str | int | float | None = None,
     memory_mib: int | None = None,
 ) -> tuple[str, int]:
-    """Determine Fargate vCPU and Memory MiB for a campaign, honoring explicit overrides."""
-    if vcpus is not None:
-        vcpu_str = _normalize_vcpus(vcpus)
-        if vcpu_str not in FARGATE_MEMORY_CHOICES:
-            validate_fargate_resources(vcpu_str, memory_mib or 4096)
-        mem = int(memory_mib) if memory_mib is not None else _DEFAULT_MEMORY_FOR_VCPU[vcpu_str]
-        return validate_fargate_resources(vcpu_str, mem)
-
-    if memory_mib is not None:
-        mem = int(memory_mib)
-        for candidate in ("2", "4", "8", "1", "16", "0.5", "0.25"):
-            if mem in FARGATE_MEMORY_CHOICES[candidate]:
-                return candidate, mem
-        raise ValueError(f"No valid Fargate vCPU supports {mem} MiB memory")
-
-    params = config.model.params or {}
-    n_jobs = int(params.get("n_jobs") or params.get("nthread") or 1)
-    canonical = canonical_dataset_name(config.dataset.name)
-    if n_jobs >= 8:
-        return "8", 16384
-    if n_jobs >= 4 or canonical == "airlines":
-        return "4", 8192
-    return "2", 4096
+    """Resolve the fixed benchmark reservation, accepting explicit matching values."""
+    expected = str(BENCHMARK_VCPUS), BENCHMARK_MEMORY_MIB
+    requested = (
+        expected[0] if vcpus is None else _normalize_vcpus(vcpus),
+        expected[1] if memory_mib is None else int(memory_mib),
+    )
+    if requested != expected:
+        raise ValueError("Fargate benchmarks require 1 vCPU and 2048 MiB")
+    return expected
 
 
 def _deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
@@ -701,6 +678,10 @@ def submit_aws_campaign(
 ) -> dict[str, Any]:
     """Plan and optionally submit 1 AWS Batch Fargate Spot job per seed + 1 consolidate job."""
     resolved_vcpus, resolved_mem = resolve_campaign_resources(config, vcpus=vcpus, memory_mib=memory_mib)
+    thread_parameter = {"random_forest": "n_jobs", "xgboost": "nthread"}.get(config.model.name)
+    if thread_parameter:
+        params = {**config.model.params, thread_parameter: BENCHMARK_VCPUS}
+        config = config.model_copy(update={"model": config.model.model_copy(update={"params": params})})
     settings = resolve_campaign_settings(
         config,
         env_name=env_name,

@@ -10,6 +10,8 @@ from pathlib import Path
 
 import yaml
 
+from continual_bench.application.cloud.contracts import BENCHMARK_MEMORY_MIB, BENCHMARK_VCPUS
+
 SEEDS = (42, 43, 44)
 ONLINE_MODELS = frozenset({"hoeffding", "naive_bayes", "leveraging_bagging", "arf", "no_change", "majority"})
 MODELS = ONLINE_MODELS | {"rf", "random_forest", "xgboost"}
@@ -147,7 +149,11 @@ def build_plan(config: dict, *, release: dict | None = None) -> dict:
     resources = config.setdefault("resources", {})
     if any(
         type(resources.setdefault(key, default)) is not int or resources[key] <= 0
-        for key, default in (("vcpus", 2), ("memory_mib", 4096), ("inference_rows", 8192))
+        for key, default in (
+            ("vcpus", BENCHMARK_VCPUS),
+            ("memory_mib", BENCHMARK_MEMORY_MIB),
+            ("inference_rows", 8192),
+        )
     ):
         raise ValueError("resources must be positive integers")
     cost = config.setdefault("cost", {})

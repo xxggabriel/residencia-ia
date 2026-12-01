@@ -33,6 +33,8 @@ def test_versioned_source_plans_have_fixed_geometry(file, batches, tail, classes
     config = load_campaign(CONFIGS / f"{file}.yaml")
     plan = build_plan(config)
     assert plan == build_plan(config)
+    assert plan["config"]["resources"]["vcpus"] == 1
+    assert plan["config"]["resources"]["memory_mib"] == 2048
     assert plan["geometry"]["batches"] == batches
     assert plan["geometry"]["last_batch_rows"] == tail
     assert plan["geometry"]["snapshot_triangle_pairs"] == batches * (batches - 1) // 2

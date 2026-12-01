@@ -91,6 +91,7 @@ def base_state():
         "bucket": BUCKET,
         "release": SHA,
         "queue": "queue",
+        "resources": dict(suite.BENCHMARK_RESOURCES),
         "state_machine": MACHINE,
         "datasets": {
             dataset: {"base": {"request": base_request(dataset), "executionArn": "arn-" + dataset}}
@@ -395,7 +396,7 @@ class RuntimeClient:
     def __init__(self):
         self.definition = "arn:aws:batch:us-east-1:123456789012:job-definition/benchmark:1"
         self.image = "repo@sha256:" + HASH
-        self.resources = [{"type": "VCPU", "value": "2"}, {"type": "MEMORY", "value": "4096"}]
+        self.resources = [{"type": "VCPU", "value": "1"}, {"type": "MEMORY", "value": "2048"}]
         self.compute_type, self.max_vcpus, self.quota = "FARGATE_SPOT", 64, 64
         self.queue_actions = [
             {"action": "CANCEL", "state": "RUNNABLE", "maxTimeSeconds": 86400, "reason": reason}
@@ -491,7 +492,7 @@ class RuntimeClient:
 )
 def test_preflight_checks_physical_resources_quota_image_and_regional_usage(mutation):
     client = RuntimeClient()
-    assert suite.preflight(client, BUCKET, "project", SHA)["resources"] == {"VCPU": "2", "MEMORY": "4096"}
+    assert suite.preflight(client, BUCKET, "project", SHA)["resources"] == {"VCPU": "1", "MEMORY": "2048"}
     if mutation == "cpu":
         client.resources[0]["value"] = "4"
     elif mutation == "memory":
@@ -659,7 +660,11 @@ def test_start_base_reports_only_the_selected_84_base_and_48_deferred_units(tmp_
     suite.save_json(tmp_path / "deployment.json", deployment)
     monkeypatch.setattr(suite, "AwsCli", lambda _region: None)
     monkeypatch.setattr(suite, "verify_workflow", lambda value: value["workflow"])
-    monkeypatch.setattr(suite, "preflight", lambda *args: {"queue": "queue", "state_machine": MACHINE})
+    monkeypatch.setattr(
+        suite,
+        "preflight",
+        lambda *args: {"queue": "queue", "state_machine": MACHINE, "resources": suite.BENCHMARK_RESOURCES},
+    )
     starts = []
     monkeypatch.setattr(
         suite,
@@ -744,8 +749,8 @@ class PartialSubmissionClient:
                         "status": "RUNNING",
                         "container": {
                             "resourceRequirements": [
-                                {"type": "VCPU", "value": "2"},
-                                {"type": "MEMORY", "value": "4096"},
+                                {"type": "VCPU", "value": "1"},
+                                {"type": "MEMORY", "value": "2048"},
                             ],
                         },
                     }
@@ -771,7 +776,11 @@ def test_cli_monitors_and_resumes_after_the_second_base_submission_fails(tmp_pat
     client = PartialSubmissionClient(fail_submission=2)
     monkeypatch.setattr(suite, "AwsCli", lambda _region: client)
     monkeypatch.setattr(suite, "verify_workflow", lambda value: value["workflow"])
-    monkeypatch.setattr(suite, "preflight", lambda *args: {"queue": "queue", "state_machine": MACHINE})
+    monkeypatch.setattr(
+        suite,
+        "preflight",
+        lambda *args: {"queue": "queue", "state_machine": MACHINE, "resources": suite.BENCHMARK_RESOURCES},
+    )
     arguments = [
         "start-base",
         "--state-dir",
@@ -803,8 +812,8 @@ def test_cli_monitors_and_resumes_after_the_second_base_submission_fails(tmp_pat
     assert display["expected_units"] == 132 and display["expected_campaigns"] == 8
     assert latest["expected_units"] == 132 and latest["expected_campaigns"] == 8
     assert len(latest["campaigns"]) == latest["batch"]["active"] == 1
-    assert latest["batch"]["reserved_vcpus_running_or_starting"] == 2
-    assert latest["batch"]["jobs"][0]["resources"] == {"VCPU": "2", "MEMORY": "4096"}
+    assert latest["batch"]["reserved_vcpus_running_or_starting"] == 1
+    assert latest["batch"]["jobs"][0]["resources"] == {"VCPU": "1", "MEMORY": "2048"}
     assert len(client.submissions) == submissions_before_status
     assert [operation for _, operation, _ in client.calls[calls_before_status:]] == [
         "describe-execution",
@@ -837,7 +846,7 @@ def test_partial_status_uses_the_whole_contract_and_only_queries_registered_camp
     assert result["complete"] is False
     assert result["expected_units"] == 132 and result["expected_campaigns"] == 8
     assert len(result["campaigns"]) == result["batch"]["active"] == registered
-    assert result["batch"]["reserved_vcpus_running_or_starting"] == registered * 2
+    assert result["batch"]["reserved_vcpus_running_or_starting"] == registered
     assert (
         len([operation for _, operation, _ in client.calls if operation == "describe-execution"])
         == registered

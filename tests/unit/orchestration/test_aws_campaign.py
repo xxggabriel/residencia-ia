@@ -60,7 +60,7 @@ class _FakeBatchClient:
         return {"jobId": f"job-{idx}", "jobName": kwargs["jobName"]}
 
 
-def test_fargate_resource_validation_and_dynamic_sizing():
+def test_fargate_resource_validation_and_fixed_sizing():
     assert validate_fargate_resources("2", 4096) == ("2", 4096)
     assert validate_fargate_resources(4, 8192) == ("4", 8192)
     with pytest.raises(ValueError, match="Invalid Fargate memory"):
@@ -69,11 +69,13 @@ def test_fargate_resource_validation_and_dynamic_sizing():
         validate_fargate_resources("3", 4096)
 
     light = resolve_campaign_config(config_ref="configs/campaigns/cara-electricity.yaml")
-    assert resolve_campaign_resources(light) == ("2", 4096)
+    assert resolve_campaign_resources(light) == ("1", 2048)
 
     heavy = resolve_campaign_config(config_ref="configs/campaigns/cara-airlines.yaml")
-    assert resolve_campaign_resources(heavy) == ("4", 8192)
-    assert resolve_campaign_resources(heavy, vcpus="8", memory_mib=16384) == ("8", 16384)
+    assert resolve_campaign_resources(heavy) == ("1", 2048)
+    assert resolve_campaign_resources(heavy, vcpus="1", memory_mib=2048) == ("1", 2048)
+    with pytest.raises(ValueError, match="require 1 vCPU and 2048 MiB"):
+        resolve_campaign_resources(heavy, vcpus="2", memory_mib=4096)
 
 
 def test_resolve_campaign_config_overrides_and_s3_config():
@@ -118,16 +120,16 @@ def test_submit_aws_campaign_dry_run_and_boto3_fanout():
         job_queue="continual-bench-jobs",
         job_definition="continual-bench-benchmark",
         output_dir="s3://bench-bucket/runs",
-        vcpus=4,
-        memory_mib=8192,
+        vcpus=1,
+        memory_mib=2048,
         dry_run=True,
     )
     assert dry["dry_run"] is True
-    assert dry["resources"] == {"vcpus": "4", "memory_mib": 8192}
+    assert dry["resources"] == {"vcpus": "1", "memory_mib": 2048}
     assert len(dry["seed_jobs"]) == 2
     assert dry["seed_jobs"][0]["containerOverrides"]["resourceRequirements"] == [
-        {"type": "VCPU", "value": "4"},
-        {"type": "MEMORY", "value": "8192"},
+        {"type": "VCPU", "value": "1"},
+        {"type": "MEMORY", "value": "2048"},
     ]
     assert "consolidate" in dry["consolidate_job"]["containerOverrides"]["command"]
 
