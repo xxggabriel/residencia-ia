@@ -51,29 +51,6 @@ Cada versão é avaliada nas três sondas. Três checkpoints predefinidos, inclu
 
 Os checkpoints são tarefas temporais operacionais. Em INSECTS, as três sondas vêm do último regime da fonte, então o esquecimento mede a variação de acurácia nessas sondas fixas ao longo dos checkpoints. Uma estimativa de esquecimento por regime anotado exigiria sondas independentes de cada regime. No primeiro checkpoint ainda faltam tarefas anteriores para FM, BWT e FWT. Veja as fórmulas e a regra de disponibilidade no [contrato de artefatos](Benchmarks-Prequential-Artefatos.md#retenção-e-aprendizado-contínuo).
 
-## Fontes futuras da Zia Data Labs
-
-Os três planos apontam para as revisões e hashes brutos em `datasets.pinned_stream.DATASETS`. A configuração resolvida acrescenta o hash observado do Parquet preparado e do manifesto de preparação. O preparo verifica o hash bruto, seleciona os atributos e aplica ordenação externa com desempate pelo ID da fonte. A leitura valida tipos, distribuição e unicidade dos IDs e ordena novamente pela chave temporal. A representação numérica usa arquivos mapeados em disco e leitura por lotes. O relógio de chegada de rótulo é simulado em número de eventos e consta no plano. O modo de prefixo de smoke seleciona o início do fluxo após aplicar a ordem canônica.
-
-| Fonte | Unidade, chave de ordem | Alvo e atributos temporalmente elegíveis |
-| --- | --- | --- |
-| FreeFraudDetection50M | Transação, `timestamp, transaction_id` | `fraud_label` binário. Usa atributos disponíveis na autorização. Exclui `fraud_type` e `prev_transaction_amt`, cuja linhagem cronológica não está demonstrada. |
-| FreeEcommerceOrders50M | Pedido, `order_date, order_id` | Retornado ou demais status. Usa valores e categorias disponíveis no pedido. O ID desempata o dia sem implicar ordem intradiária observada. |
-| FreeSocialNetwork100M | Aresta, `created_date, edge_id` | Tipo `follow/friend/block/mute`. Usa região e idade dos extremos e graus calculados até o dia anterior. Exclui o peso de interação, que acumula informação após a criação. |
-
-As projeções correspondentes foram exercitadas com Parquet representativo dos três esquemas, incluindo desempate, rótulos distintos e exclusão de atributos associados ao alvo. Os planos podem ser expandidos antes de adquirir os arquivos completos. O SHA-256 resolvido e o objeto preparado serão produzidos antes da primeira execução real dessas campanhas. [FreeFraudDetection50M](https://huggingface.co/datasets/ziadatalabs/FreeFraudDetection50M/tree/8d2baf070c1e40a353bd6f947a785119291f9554) · [FreeEcommerceOrders50M](https://huggingface.co/datasets/ziadatalabs/FreeEcommerceOrders50M/tree/d4f02e6ba4fd10c1c03a544d98f289908d427750) · [FreeSocialNetwork100M](https://huggingface.co/datasets/ziadatalabs/FreeSocialNetwork100M/tree/8518bf04c105df75ab72c13bbec1e12b270eb92f)
-
-Com os arquivos da revisão fixada em `state/zia/raw`, prepare um prefixo ordenado e gere a configuração resolvida.
-
-```bash
-continual-bench prequential prepare-zia configs/campaigns/prequential/zia-fraud.yaml \
-  --data-root state/zia --scope smoke --output state/zia/fraud-smoke.json
-
-BENCH_DATASETS=state/zia continual-bench prequential preflight state/zia/fraud-smoke.json
-```
-
-O exemplo usa um prefixo do dataset fonte. As fixtures de teste exercitam a mesma preparação com arquivos pequenos independentes. A configuração resolvida aponta para `fraud/smoke-prequential.parquet`. Quando a admissão completa estiver prevista, `--scope full` mantém a geometria do perfil de campanha.
-
 ## Evidência de admissão
 
-Os quatro arquivos reais iniciais foram admitidos localmente, com verificação completa da distribuição, schema, ordem publicada, hashes e contagem. Os hashes estão versionados nos YAMLs. O hash preparado para os CSVs e o ARFF cobre as sequências concatenadas de atributos `float32`, alvos canônicos `int64` e IDs `int64`, em little-endian. Para o Parquet da Zia, o campo de hash preparado cobre os bytes do arquivo. A admissão dessas fontes verifica os dados. O relatório de execução registra separadamente quais trajetórias foram executadas.
+Os quatro arquivos reais iniciais foram admitidos localmente, com verificação completa da distribuição, schema, ordem publicada, hashes e contagem. Os hashes estão versionados nos YAMLs. O hash preparado para os CSVs e o ARFF cobre as sequências concatenadas de atributos `float32`, alvos canônicos `int64` e IDs `int64`, em little-endian. A admissão dessas fontes verifica os dados. O relatório de execução registra separadamente quais trajetórias foram executadas.
