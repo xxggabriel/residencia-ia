@@ -34,6 +34,32 @@ uv run --frozen continual-bench prequential prepare-axis \
   --source state/datasets/electricity.arff --output /tmp/electricity-resolved.json
 ```
 
+## Notebooks de análise de drift
+
+Use um kernel `python3` com NumPy, pandas, SciPy, scikit-learn, Matplotlib, seaborn, PyYAML e XGBoost. O mesmo ambiente precisa ter IPython, ipykernel, nbformat e nbclient para executar os geradores. Use `DRIFT_DATA_DIR` para apontar para uma pasta com as fontes locais: `airlines.arff` do OpenML, `electricity.arff` normalizado e os dois CSVs do INSECTS. O Airlines usa o ARFF para analisar os atributos categóricos e reproduz a codificação do CSV da campanha na simulação. Os notebooks versionados guardam as figuras e tabelas das execuções completas.
+
+Execute um gerador por vez a partir da raiz. Passe `DRIFT_FAST=1` e grave em `/tmp` para um teste com uma seed e grades reduzidas. Remova a variável para obter os resultados de análise. `DRIFT_LOG` registra o progresso das matrizes e políticas. Após a execução, `extract.py` extrai as imagens PNG e resume as saídas, inclusive erros. [Protocolo e resultados do ajuste](Benchmarks-Prequential-Hiperparametros.md)
+
+```bash
+DRIFT_LOG=/tmp/drift-airlines.log python notebooks/_build/gen_airlines.py notebooks/drift_airlines.ipynb
+python notebooks/_build/extract.py notebooks/drift_airlines.ipynb /tmp/figuras-airlines
+```
+
+Em uma execução sequencial em macOS ARM64, com 10 núcleos, 16 GiB de RAM, Python 3.13.5 e XGBoost 3.2.0, a geração completa levou 2 min 34 s no Airlines, 1 min 15 s no Electricity e 23 min 23 s no INSECTS. As três execuções usaram até quatro threads nas bibliotecas numéricas.
+
+Para validar no motor, crie uma cópia `/tmp/<campanha>-tuned.yaml`, dê à configuração o nome `<campanha>-tuned` e aplique somente os valores que passaram no segundo estágio. Preserve o dataset, a coorte, os modelos, as políticas e as seeds 42, 43 e 44. Use o CSV numérico original no motor para Airlines, o ARFF normalizado para Electricity e os CSVs admitidos para INSECTS. Mantenha o YAML versionado para o fluxo de releases, que verifica seu SHA. Use um diretório de estado para cada configuração e execute separadamente de qualquer notebook.
+
+```bash
+MLFLOW_TRACKING_URI=http://127.0.0.1:1 .venv/bin/continual-bench prequential run \
+  /tmp/electricity-upf-tuned.yaml --source /caminho/electricity.arff --state /tmp/electricity-upf-tuned-state
+.venv/bin/continual-bench prequential report "$FINAL_URI" \
+  --output-dir /tmp/electricity-upf-tuned-report
+```
+
+Copie `final_uri` da saída de `run` para `FINAL_URI`. Em `dados/por-seed.csv`, compare as métricas `accuracy`, `full_fits` e `fine_tunes` por estimador, política e seed, usando a avaliação operacional quando houver pontos adicionais na grade de preços. Some `full_fits` e `fine_tunes` para comparar o total de promoções.
+
+Na validação local dos perfis ajustados, o motor levou 415 s no Airlines e 338 s no Electricity. Os relatórios levaram 248 s e 180 s, respectivamente. Os tempos incluem as grades de preço resolvidas para essas configurações. [Comparação no motor local](Benchmarks-Prequential-Hiperparametros.md#validação-no-motor-real)
+
 ## AWS
 
 A integração reutiliza o Step Functions Standard, o Map, as filas Batch e a publicação S3 do repositório. Cada job executa uma trajetória inteira. Uma release da mesma revisão deve incluir a versão publicada do workflow, suas funções qualificadas e a definição Batch com imagem por digest. O SHA da configuração é verificado contra o conteúdo empacotado nessa release. O preflight ativo também valida a fila, a capacidade, o orçamento, a versão e o corpo dos objetos.

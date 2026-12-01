@@ -4,6 +4,7 @@ O executor mede o efeito da política de atualização em uma trajetória cronol
 
 - [Fontes, parâmetros dos artigos e extensão de datasets](Benchmarks-Prequential-Fontes.md)
 - [Hiperparâmetros dos seis perfis](perfis-prequential/README.md)
+- [Ajuste de hiperparâmetros e análise de drift nos notebooks](Benchmarks-Prequential-Hiperparametros.md)
 - [Execução local, AWS e validações](Execucao-Benchmarks-Prequential.md)
 - [Artefatos, consultas e relatório](Benchmarks-Prequential-Artefatos.md)
 

@@ -72,7 +72,7 @@ def apply_theme(dpi: int = 110) -> None:
             "figure.dpi": dpi,
             "savefig.dpi": dpi,
             "figure.facecolor": C["bg"],
-            "axes.facecolor": C["bg"],
+            "axes.facecolor": "#FCFCFE",
             "axes.edgecolor": C["grid"],
             "axes.labelcolor": C["muted"],
             "axes.titlecolor": C["ink"],
@@ -84,7 +84,8 @@ def apply_theme(dpi: int = 110) -> None:
             "axes.spines.right": False,
             "axes.grid": True,
             "grid.color": C["grid"],
-            "grid.linewidth": 0.8,
+            "grid.linewidth": 0.7,
+            "grid.linestyle": (0, (1, 3)),
             "xtick.color": C["muted"],
             "ytick.color": C["muted"],
             "xtick.labelsize": 9,
@@ -102,18 +103,53 @@ def apply_theme(dpi: int = 110) -> None:
     sns.set_palette(CYCLE)
 
 
-def headline(fig, title: str, subtitle: str | None = None) -> None:
-    """Título à esquerda + subtítulo com a leitura do gráfico (estilo editorial).
+def add_caption(fig, text: str | None) -> None:
+    """Legenda "Como ler" no rodapé da figura (ajusta a área útil dos eixos)."""
+    import textwrap
 
-    Reserva uma faixa fixa (em polegadas) no topo para que o título nunca encoste nos eixos.
+    if not text:
+        return
+    w, h = fig.get_size_inches()
+    wrapped = "\n".join(textwrap.wrap("Como ler: " + text, width=max(60, int(w * 11.5))))
+    bottom = 0.20 + 0.16 * wrapped.count("\n") + 0.30
+    engine = fig.get_layout_engine()
+    top = getattr(fig, "_hl_top", 0.5)
+    if engine is not None and hasattr(engine, "set"):
+        engine.set(rect=(0, bottom / h, 1, 1 - (top + bottom) / h))
+    fig.text(
+        0.004,
+        0.14 / h,
+        wrapped,
+        ha="left",
+        va="bottom",
+        fontsize=8.6,
+        color=C["muted"],
+        style="italic",
+        transform=fig.transFigure,
+        linespacing=1.35,
+    )
+
+
+def headline(fig, title: str, subtitle: str | None = None, caption: str | None = None) -> None:
+    """Título à esquerda (com barra de destaque), subtítulo com a leitura e, opcionalmente, legenda no rodapé.
+
+    Reserva faixas fixas (em polegadas) no topo e no rodapé para que o texto nunca encoste nos eixos.
     """
+    from matplotlib.patches import Rectangle
+
     _, h = fig.get_size_inches()
-    top = 0.78 if subtitle else 0.5
+    top = 0.80 if subtitle else 0.52
+    fig._hl_top = top
     engine = fig.get_layout_engine()
     if engine is not None and hasattr(engine, "set"):
         engine.set(rect=(0, 0, 1, 1 - top / h))
+    fig.add_artist(
+        Rectangle(
+            (0.002, 1 - 0.30 / h), 0.004, 0.24 / h, transform=fig.transFigure, color=C["blue"], clip_on=False
+        )
+    )
     fig.text(
-        0.004,
+        0.012,
         1 - 0.10 / h,
         title,
         ha="left",
@@ -125,7 +161,7 @@ def headline(fig, title: str, subtitle: str | None = None) -> None:
     )
     if subtitle:
         fig.text(
-            0.004,
+            0.012,
             1 - 0.46 / h,
             subtitle,
             ha="left",
@@ -133,6 +169,30 @@ def headline(fig, title: str, subtitle: str | None = None) -> None:
             fontsize=10,
             color=C["muted"],
             transform=fig.transFigure,
+        )
+    add_caption(fig, caption)
+
+
+def annotate_extremes(
+    ax, x, y, *, k: int = 1, fmt: str = "{:.2f}", mode: str = "max", color=None, dy: float = 10
+):
+    """Rotula no próprio gráfico os k maiores (ou menores) pontos — o leitor vê o achado sem procurar."""
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    ok = np.isfinite(y)
+    idx = np.flatnonzero(ok)
+    order = idx[np.argsort(y[idx])[::-1]] if mode == "max" else idx[np.argsort(y[idx])]
+    for i in order[:k]:
+        ax.annotate(
+            fmt.format(y[i]),
+            (x[i], y[i]),
+            textcoords="offset points",
+            xytext=(0, dy if mode == "max" else -dy - 6),
+            ha="center",
+            fontsize=8.5,
+            fontweight="bold",
+            color=color or C["ink"],
+            arrowprops={"arrowstyle": "-", "color": color or C["muted"], "lw": 0.8},
+            bbox={"boxstyle": "round,pad=0.2", "fc": "white", "ec": color or C["grid"], "lw": 0.8},
         )
 
 
