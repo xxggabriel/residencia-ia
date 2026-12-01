@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+import textwrap
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -28,6 +29,8 @@ import matplotlib as mpl
 import numpy as np
 import pandas as pd
 import seaborn as sns
+from benchmark_plot_style import BLUE, GRID, INK, MUTED, ORANGE, PALETTE, TEAL
+from matplotlib.colors import LinearSegmentedColormap
 from scipy import stats
 from scipy.cluster.hierarchy import fcluster, leaves_list, linkage
 from scipy.spatial.distance import jensenshannon, squareform
@@ -45,23 +48,23 @@ REPO = Path(__file__).resolve().parents[1]
 # --------------------------------------------------------------------------- #
 
 C = {
-    "ink": "#1B1F3B",
-    "muted": "#6B7280",
-    "grid": "#E8EAF0",
+    "ink": INK,
+    "muted": MUTED,
+    "grid": GRID,
     "bg": "#FFFFFF",
-    "blue": "#4263EB",
-    "orange": "#F76707",
-    "green": "#12B886",
-    "pink": "#E64980",
-    "violet": "#7048E8",
-    "yellow": "#F59F00",
-    "cyan": "#15AABF",
-    "red": "#E03131",
+    "blue": BLUE,
+    "orange": ORANGE,
+    "green": TEAL,
+    "pink": "#A55A83",
+    "violet": "#8369A4",
+    "yellow": "#C39327",
+    "cyan": "#3D85A7",
+    "red": "#A8403D",
 }
-CYCLE = [C["blue"], C["orange"], C["green"], C["pink"], C["violet"], C["yellow"], C["cyan"], C["red"]]
-SEQ = sns.color_palette("rocket_r", as_cmap=True)
-SEQ_COOL = sns.color_palette("mako_r", as_cmap=True)
-DIV = sns.diverging_palette(250, 15, s=85, l=50, as_cmap=True)
+CYCLE = [BLUE, ORANGE, TEAL, PALETTE[3], PALETTE[5], PALETTE[6], PALETTE[7], PALETTE[0], PALETTE[8]]
+SEQ = LinearSegmentedColormap.from_list("drift_azul", ["#F1F7FA", "#A9CCD9", BLUE, INK])
+SEQ_COOL = LinearSegmentedColormap.from_list("drift_petroleo", ["#EEF7F6", "#8DC7C0", TEAL, "#154945"])
+DIV = LinearSegmentedColormap.from_list("drift_diferenca", [ORANGE, "#FAFBFC", TEAL])
 
 
 def apply_theme(dpi: int = 110) -> None:
@@ -72,29 +75,31 @@ def apply_theme(dpi: int = 110) -> None:
             "figure.dpi": dpi,
             "savefig.dpi": dpi,
             "figure.facecolor": C["bg"],
-            "axes.facecolor": "#FCFCFE",
+            "axes.facecolor": C["bg"],
             "axes.edgecolor": C["grid"],
             "axes.labelcolor": C["muted"],
             "axes.titlecolor": C["ink"],
-            "axes.titlesize": 12,
+            "axes.titlesize": 11,
             "axes.titleweight": "bold",
             "axes.titlelocation": "left",
-            "axes.labelsize": 10,
+            "axes.labelsize": 11,
             "axes.spines.top": False,
             "axes.spines.right": False,
             "axes.grid": True,
             "grid.color": C["grid"],
-            "grid.linewidth": 0.7,
-            "grid.linestyle": (0, (1, 3)),
+            "grid.linewidth": 0.6,
+            "axes.axisbelow": True,
             "xtick.color": C["muted"],
             "ytick.color": C["muted"],
-            "xtick.labelsize": 9,
-            "ytick.labelsize": 9,
+            "xtick.labelsize": 10,
+            "ytick.labelsize": 10,
             "text.color": C["ink"],
-            "font.family": "sans-serif",
-            "font.sans-serif": ["Inter", "Helvetica Neue", "Arial", "DejaVu Sans"],
+            "font.family": ["Arial", "DejaVu Sans"],
+            "font.size": 11,
             "legend.frameon": False,
-            "legend.fontsize": 9,
+            "legend.fontsize": 10,
+            "legend.handlelength": 2.0,
+            "legend.handletextpad": 0.55,
             "lines.linewidth": 1.8,
             "axes.prop_cycle": mpl.cycler(color=CYCLE),
             "figure.constrained_layout.use": True,
@@ -105,68 +110,58 @@ def apply_theme(dpi: int = 110) -> None:
 
 def add_caption(fig, text: str | None) -> None:
     """Legenda "Como ler" no rodapé da figura (ajusta a área útil dos eixos)."""
-    import textwrap
-
     if not text:
         return
     w, h = fig.get_size_inches()
-    wrapped = "\n".join(textwrap.wrap("Como ler: " + text, width=max(60, int(w * 11.5))))
-    bottom = 0.20 + 0.16 * wrapped.count("\n") + 0.30
+    lines = textwrap.wrap("Como ler · " + text, width=int(w * 12))
+    bottom = 0.28 + 0.20 * len(lines)
     engine = fig.get_layout_engine()
     top = getattr(fig, "_hl_top", 0.5)
     if engine is not None and hasattr(engine, "set"):
         engine.set(rect=(0, bottom / h, 1, 1 - (top + bottom) / h))
     fig.text(
-        0.004,
+        0.022,
         0.14 / h,
-        wrapped,
+        "\n".join(lines),
         ha="left",
         va="bottom",
-        fontsize=8.6,
+        fontsize=10.5,
         color=C["muted"],
-        style="italic",
         transform=fig.transFigure,
         linespacing=1.35,
     )
 
 
 def headline(fig, title: str, subtitle: str | None = None, caption: str | None = None) -> None:
-    """Título à esquerda (com barra de destaque), subtítulo com a leitura e, opcionalmente, legenda no rodapé.
-
-    Reserva faixas fixas (em polegadas) no topo e no rodapé para que o texto nunca encoste nos eixos.
-    """
-    from matplotlib.patches import Rectangle
-
-    _, h = fig.get_size_inches()
-    top = 0.80 if subtitle else 0.52
+    """Título, contexto e leitura da figura em faixas fora dos eixos."""
+    w, h = fig.get_size_inches()
+    title_lines = textwrap.wrap(title, width=int(w * 8.8))
+    subtitle_lines = textwrap.wrap(subtitle or "", width=int(w * 12))
+    subtitle_y = 0.22 + 0.24 * len(title_lines)
+    top = subtitle_y + 0.19 * len(subtitle_lines) + 0.12
     fig._hl_top = top
     engine = fig.get_layout_engine()
     if engine is not None and hasattr(engine, "set"):
         engine.set(rect=(0, 0, 1, 1 - top / h))
-    fig.add_artist(
-        Rectangle(
-            (0.002, 1 - 0.30 / h), 0.004, 0.24 / h, transform=fig.transFigure, color=C["blue"], clip_on=False
-        )
-    )
     fig.text(
-        0.012,
-        1 - 0.10 / h,
-        title,
+        0.022,
+        1 - 0.14 / h,
+        "\n".join(title_lines),
         ha="left",
         va="top",
-        fontsize=15,
+        fontsize=14,
         fontweight="bold",
         color=C["ink"],
         transform=fig.transFigure,
     )
-    if subtitle:
+    if subtitle_lines:
         fig.text(
-            0.012,
-            1 - 0.46 / h,
-            subtitle,
+            0.022,
+            1 - subtitle_y / h,
+            "\n".join(subtitle_lines),
             ha="left",
             va="top",
-            fontsize=10,
+            fontsize=11,
             color=C["muted"],
             transform=fig.transFigure,
         )
@@ -1128,6 +1123,7 @@ def heat(
     )
     ax.grid(False)
     ax.tick_params(length=0)
+    ax.tick_params(axis="y", labelrotation=0)
     return h
 
 
@@ -1141,7 +1137,7 @@ def ridgeline(
     cmap=None,
 ):
     """Ridgeline (joyplot) de densidades por janela usando KDE gaussiana."""
-    cmap = cmap or sns.color_palette("flare", as_cmap=True)
+    cmap = cmap or SEQ_COOL
     allv = np.concatenate(series_by_window)
     lo, hi = np.quantile(allv, [0.005, 0.995])
     xs = np.linspace(lo, hi, bins)
@@ -1154,7 +1150,7 @@ def ridgeline(
     k = len(dens)
     for i, d in enumerate(dens):
         y0 = (k - i) * 1.0
-        col = cmap(i / max(k - 1, 1))
+        col = cmap(0.33 + 0.56 * i / max(k - 1, 1))
         ax.fill_between(xs, y0, y0 + overlap * d / peak, color=col, alpha=0.85, lw=0, zorder=i + 2)
         ax.plot(xs, y0 + overlap * d / peak, color="white", lw=0.8, zorder=i + 3)
     ax.set_yticks([(k - i) for i in range(k)])

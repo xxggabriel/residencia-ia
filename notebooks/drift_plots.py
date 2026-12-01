@@ -6,10 +6,12 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
+from benchmark_plot_style import POLICY_COLORS as BENCHMARK_COLORS
 from drift_toolkit import (
     CYCLE,
     DIV,
     SEQ,
+    SEQ_COOL,
     C,
     add_caption,
     annotate_extremes,
@@ -20,14 +22,15 @@ from drift_toolkit import (
     thousands,
 )
 from matplotlib.colors import BoundaryNorm, ListedColormap
+from matplotlib.lines import Line2D
 
 STRAT_COLORS = {
-    "Congelado": "#9CA3AF",
-    "Online (sem detector)": C["blue"],
-    "DDM": C["orange"],
-    "Page-Hinkley": C["green"],
-    "ADWIN": C["pink"],
-    "Oráculo (CP anotados)": C["violet"],
+    "Congelado": BENCHMARK_COLORS["frozen"],
+    "Online (sem detector)": BENCHMARK_COLORS["online"],
+    "DDM": BENCHMARK_COLORS["ddm"],
+    "Page-Hinkley": C["orange"],
+    "ADWIN": BENCHMARK_COLORS["adwin"],
+    "Oráculo (CP anotados)": BENCHMARK_COLORS["oracle"],
 }
 
 
@@ -83,12 +86,13 @@ def plot_univariate(
     ax1.set_title("Efeito por janela vs. referência")
     ax1.set_xlabel("janela")
     ax1.set_ylabel("")
+    ax1.tick_params(axis="y", labelrotation=0)
     _xticks(ax1, xlabels)
     ax1.grid(False)
     ax1.tick_params(length=0)
 
     bounds = [0, 0.1, 0.25, 0.5, 1.0, max(float(np.nanmax(ps.to_numpy())), 1.01) + 1e-9]
-    cmap = ListedColormap(sns.color_palette("rocket_r", 5))
+    cmap = ListedColormap(SEQ(np.linspace(0.08, 0.9, 5)))
     sns.heatmap(
         ps,
         ax=ax2,
@@ -117,7 +121,7 @@ def plot_univariate(
     ax3.set_ylim(0, len(order))
     ax3.set_title("Pico vs. ruído")
     ax3.set_xlabel(effect_name.split(" ")[0])
-    ax3.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncol=1)
+    ax3.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=1)
     ax3.grid(axis="y", visible=False)
     headline(
         fig,
@@ -148,13 +152,13 @@ def plot_multivariate(
     for ax in axes:
         mark_changepoints(ax, cps)
     ax = axes[0]
-    ax.fill_between(xs, 0, mmd_floor, color=C["grid"], label="piso de ruído")
-    ax.plot(xs, mmd, "-o", color=C["blue"], ms=4, label="MMD²")
+    ax.fill_between(xs, 0, mmd_floor, color=C["grid"])
+    ax.plot(xs, mmd, "-o", color=C["blue"], ms=4)
     annotate_extremes(ax, xs, mmd, fmt="{:.3f}", color=C["blue"])
     ax.set_title("MMD² vs. referência")
     ax.set_ylabel("MMD² (kernel RBF)")
     ax = axes[1]
-    ax.axhspan(0.5, auc_floor, color=C["grid"], label="piso de ruído")
+    ax.axhspan(0.5, auc_floor, color=C["grid"])
     ax.plot(xs, auc, "-o", color=C["orange"], ms=4)
     annotate_extremes(ax, xs, auc, fmt="AUC {:.2f}", color=C["orange"], dy=8)
     ax.set_ylim(0.45, 1.06)
@@ -171,7 +175,6 @@ def plot_multivariate(
         ax.set_xlabel(xlabel)
         if unit is None:
             thousands(ax)
-    axes[0].legend(loc="upper right")
     headline(fig, title, subtitle)
     return fig
 
@@ -249,7 +252,7 @@ def plot_pca(
         alpha=0.55,
         zorder=1,
     )
-    ax.scatter(cx, cy, c=np.arange(k), cmap="viridis", s=210, edgecolor="white", linewidth=1.5, zorder=3)
+    ax.scatter(cx, cy, color=C["blue"], s=210, edgecolor="white", linewidth=1.5, zorder=3)
     for j in range(k):
         ax.annotate(
             str(j + 1),
@@ -378,7 +381,7 @@ def plot_transfer(M, labels, *, title=None, subtitle=None):
     heat(
         axes[0],
         M,
-        cmap=sns.color_palette("mako", as_cmap=True),
+        cmap=SEQ,
         cbar_label="AUC",
         xticklabels=labels if k <= 24 else False,
         yticklabels=labels if k <= 24 else False,
@@ -482,6 +485,7 @@ def plot_coefficients(coefs, names, cos, xlabels, *, top=16, title=None, subtitl
     axes[0].set_xlabel("janela")
     axes[0].grid(False)
     axes[0].tick_params(length=0)
+    axes[0].tick_params(axis="y", labelrotation=0)
     _xticks(axes[0], xlabels)
     axes[1].plot(np.arange(len(cos)) + 0.5, cos, "-o", color=C["violet"], ms=4)
     _xticks_line(axes[1], xlabels)
@@ -506,7 +510,7 @@ def plot_importance(imp, xlabels, *, top=14, title=None, subtitle=None):
     sns.heatmap(
         sub,
         ax=ax,
-        cmap=SEQ_C(),
+        cmap=SEQ_COOL,
         vmin=0,
         cbar_kws={"label": "queda de AUC ao permutar", "shrink": 0.8},
         linewidths=0,
@@ -515,6 +519,7 @@ def plot_importance(imp, xlabels, *, top=14, title=None, subtitle=None):
     ax.set_title("Importância por permutação do modelo congelado, por janela")
     ax.grid(False)
     ax.tick_params(length=0)
+    ax.tick_params(axis="y", labelrotation=0)
     _xticks(ax, xlabels)
     headline(
         fig,
@@ -523,10 +528,6 @@ def plot_importance(imp, xlabels, *, top=14, title=None, subtitle=None):
         or "Variáveis cuja importância desaparece (ou surge) indicam que a regra aprendida na referência deixou de valer.",  # noqa: E501
     )
     return fig
-
-
-def SEQ_C():
-    return sns.color_palette("crest", as_cmap=True)
 
 
 def plot_detectors(
@@ -665,9 +666,9 @@ CAPTIONS = {
         "laranja): barra muito acima do ponto = drift real."
     ),
     "plot_multivariate": (
-        "MMD² e o AUC do domain classifier medem o quanto cada janela se distingue da referência (faixa "
-        "cinza = o que se esperaria sem drift). O painel da direita compara janelas vizinhas: picos indicam "
-        "mudanças abruptas. Os rótulos mostram o maior valor de cada curva."
+        "os dois primeiros painéis medem quanto cada janela se distingue da referência. A faixa cinza "
+        "mostra o nível esperado sem drift. O título do painel direito indica os períodos comparados. "
+        "Picos sinalizam maior diferença entre eles. As etiquetas mostram os máximos de cada curva."
     ),
     "plot_pca": (
         "as curvas de nível mostram onde fica a massa de dados em três momentos. Se as curvas coincidem, o "
@@ -695,9 +696,10 @@ CAPTIONS = {
         "entradas (covariate shift) e o laranja é o que sobra, isto é, mudança na regra P(y|x)."
     ),
     "plot_coefficients": (
-        "cada linha é uma variável e cada coluna uma regressão logística ajustada naquela janela (vermelho = "
-        "aumenta a chance da classe positiva). À direita, o cosseno mede o quanto o vetor de coeficientes "
-        "girou em relação à primeira janela (1 = idêntico)."
+        "cada linha é uma variável e cada coluna uma regressão logística ajustada naquela janela. "
+        "Verde-petróleo indica associação positiva com a classe-alvo, e laranja, associação negativa. "
+        "À direita, o cosseno compara a direção dos coeficientes com a da primeira janela "
+        "(1 = mesma direção)."
     ),
     "plot_importance": (
         "queda de AUC quando cada variável é embaralhada, para o modelo treinado apenas na referência. "
@@ -743,22 +745,27 @@ def _install_captions():
 # --------------------------------------------------------------------------- #
 
 FAMILY_COLORS = {
-    "referência": C["muted"],
-    "periódica": C["yellow"],
-    "detector": C["cyan"],
-    "UPF": C["orange"],
-    "CARA": C["violet"],
+    "referência": BENCHMARK_COLORS["frozen"],
+    "periódica": BENCHMARK_COLORS["periodic"],
+    "detector": BENCHMARK_COLORS["adwin"],
+    "UPF": BENCHMARK_COLORS["upf"],
+    "CARA": BENCHMARK_COLORS["cara"],
 }
 POLICY_COLORS = {
-    "frozen": "#9CA3AF",
-    "upf": C["orange"],
-    "cara": C["violet"],
-    "cara_cumulative": "#9775FA",
-    "cara_periodic": "#B197FC",
-    "oracle": C["ink"],
-    "periodic_refit_recent": C["yellow"],
-    "adwin_refit": C["cyan"],
-    "ddm_refit": C["green"],
+    **BENCHMARK_COLORS,
+    "cara_cumulative": "#324D67",
+    "cara_periodic": C["cyan"],
+    "periodic_refit_recent": BENCHMARK_COLORS["periodic"],
+    "adwin_refit": BENCHMARK_COLORS["adwin"],
+    "ddm_refit": BENCHMARK_COLORS["ddm"],
+}
+POLICY_MARKS = {
+    "frozen": (":", "o"),
+    "upf": ("-", "o"),
+    "cara": ("-", "s"),
+    "cara_cumulative": ("--", "^"),
+    "cara_periodic": ("-.", "v"),
+    "oracle": ("--", "D"),
 }
 
 
@@ -770,7 +777,7 @@ def plot_error_matrix(err, offline, paths, labels, *, events=None, title=None, s
     sns.heatmap(
         err,
         ax=ax,
-        cmap="rocket_r",
+        cmap=SEQ,
         mask=np.isnan(err),
         cbar_kws={"label": "erro (taxa de erro do modelo i no lote j)", "shrink": 0.8},
         linewidths=0.4,
@@ -786,6 +793,7 @@ def plot_error_matrix(err, offline, paths, labels, *, events=None, title=None, s
         (offline + n) / 2, -0.35, "fase online", ha="center", fontsize=9, color=C["ink"], fontweight="bold"
     )
     for k, (name, deployed) in enumerate(paths.items()):
+        linestyle, marker = POLICY_MARKS.get(name, ("-", "o"))
         xs = np.arange(offline, n) + 0.5
         ys = np.asarray(deployed, float) + 0.5 + (k - len(paths) / 2) * 0.09
         ax.step(
@@ -794,17 +802,13 @@ def plot_error_matrix(err, offline, paths, labels, *, events=None, title=None, s
             where="mid",
             lw=2.4,
             color=POLICY_COLORS.get(name, CYCLE[k % 8]),
+            linestyle=linestyle,
+            marker=marker,
+            markersize=4.8,
+            markeredgecolor="white",
+            markeredgewidth=0.65,
             label=labels.get(name, name),
             solid_capstyle="round",
-        )
-        ax.scatter(
-            xs,
-            ys,
-            s=22,
-            color=POLICY_COLORS.get(name, CYCLE[k % 8]),
-            zorder=5,
-            edgecolor="white",
-            linewidth=0.6,
         )
     ax.set_xlabel("lote servido (j)")
     ax.set_ylabel("modelo (treinado no lote i)")
@@ -860,13 +864,13 @@ def plot_policy_costs(df, alpha, *, title=None, subtitle=None, caption=None):
         )
     refs = {}
     for name, txt, col, ls in (
-        ("oracle", "Oracle", C["ink"], (0, (4, 3))),
-        ("frozen", "Frozen", C["muted"], ":"),
+        ("oracle", "Oracle", POLICY_COLORS["oracle"], (0, (4, 3))),
+        ("frozen", "Frozen", POLICY_COLORS["frozen"], ":"),
     ):
         if name in set(d["policy"]):
             refs[name] = (float(d.loc[d["policy"] == name, "total"].iloc[0]), txt, col, ls)
     if len(refs) == 2 and abs(refs["oracle"][0] - refs["frozen"][0]) < 1e-9:
-        refs = {"oracle": (refs["oracle"][0], "Oracle = Frozen", C["ink"], (0, (4, 3)))}
+        refs = {"oracle": (refs["oracle"][0], "Oracle = Frozen", POLICY_COLORS["oracle"], (0, (4, 3)))}
     reference_lines = [
         ax.axvline(val, color=col, ls=ls, lw=1.4, zorder=0, label=label)
         for val, label, col, ls in refs.values()
@@ -895,7 +899,7 @@ def plot_policy_costs(df, alpha, *, title=None, subtitle=None, caption=None):
         or (
             "cada barra soma o erro acumulado nos lotes online (parte sólida) e o preço dos retreinos (parte "
             "hachurada), na média das janelas e seeds avaliadas; os traços finos são o desvio-padrão. A "
-            "linha tracejada preta é o Oracle (limite retrospectivo, que só considera refits completos); a "
+            "linha roxa tracejada é o Oracle (limite retrospectivo que considera refits completos); a "
             "pontilhada, o modelo congelado. Fine-tunes entram com peso reduzido, então podem custar menos "
             "que o Oracle."
         ),
@@ -909,7 +913,7 @@ def plot_policy_timeline(
     n_batches,
     *,
     events=None,
-    highlight=("frozen", "upf", "cara", "oracle"),
+    highlight=("frozen", "upf", "cara", "cara_cumulative", "cara_periodic", "oracle"),
     labels=None,
     title=None,
     subtitle=None,
@@ -925,12 +929,14 @@ def plot_policy_timeline(
     xs = np.arange(offline, n_batches) + 1
     for name in highlight:
         if name in results:
+            linestyle, marker = POLICY_MARKS.get(name, ("-", "o"))
             ax.plot(
                 xs,
                 results[name].errors,
-                "-o",
+                linestyle=linestyle,
+                marker=marker,
                 ms=4.5,
-                lw=2,
+                lw=1.6,
                 color=POLICY_COLORS.get(name, C["blue"]),
                 label=labels.get(name, name),
             )
@@ -953,7 +959,7 @@ def plot_policy_timeline(
     ax2.set_yticklabels([labels.get(n, n) for n in names])
     ax2.invert_yaxis()
     ax2.set_ylim(len(names) - 0.4, -0.6)
-    ax2.set_xlabel("lote (1-based; o losango marca o primeiro lote servido pelo modelo novo)")
+    ax2.set_xlabel("lote online (numeração a partir de 1)")
     ax2.grid(axis="y", visible=False)
     ax2.set_xlim(offline + 0.4, n_batches + 0.6)
     ax2.set_xticks(xs)
@@ -978,8 +984,8 @@ def plot_policy_timeline(
         caption
         or (
             "em cima, o erro de algumas políticas em cada lote online; embaixo, uma linha por política com "
-            "um losango em cada promoção. Compare onde UPF e CARA agem com o Oracle (que conhece o futuro) e "
-            "com as mudanças reais, quando conhecidas (linha vermelha)."
+            "um losango no primeiro lote servido pelo modelo novo. A linha vermelha marca uma mudança "
+            "anotada quando há referência. O Oracle conhece os lotes futuros."
         ),
     )
     return fig
@@ -1012,15 +1018,16 @@ def plot_alpha_curves(frame, *, labels=None, highlight=None, title=None, subtitl
         g = frame[frame.policy == name].sort_values("alpha")
         if g.empty:
             continue
+        linestyle, marker = POLICY_MARKS.get(name, ("-", "o"))
         ax.plot(
             g["alpha"],
             g["cost"],
-            "-o",
+            marker=marker,
             ms=3.5,
             lw=2.8 if name == "oracle" else 1.8,
             color=POLICY_COLORS.get(name, C["blue"]),
             label=labels.get(name, name),
-            ls="--" if name == "oracle" else "-",
+            ls=linestyle,
         )
         if "sd" in g:
             ax.fill_between(
@@ -1031,10 +1038,10 @@ def plot_alpha_curves(frame, *, labels=None, highlight=None, title=None, subtitl
                 alpha=0.10,
                 lw=0,
             )
-    ax.set_xlabel("α  (preço do retreino em unidades de 'um lote 100% errado')")
-    ax.set_ylabel("custo C_α")
-    ax.set_title("Custo × preço do retreino")
-    ax.legend(fontsize=8, loc="upper left", ncol=2)
+    ax.set_xlabel("α · custo de um retreino completo")
+    ax.set_ylabel("custo total")
+    ax.set_title("Custo total por preço do retreino")
+    ax.legend(fontsize=9, loc="upper left", ncol=2)
     ax = axes[1]
     pol = [p for p in frame.policy.unique() if p != "oracle"]
     pv = frame.pivot_table(index="policy", columns="alpha", values="regret").loc[pol]
@@ -1053,26 +1060,25 @@ def plot_alpha_curves(frame, *, labels=None, highlight=None, title=None, subtitl
     best = pv.idxmin(axis=0)
     for j, a in enumerate(pv.columns):
         i = list(pv.index).index(best[a])
-        ax.add_patch(plt.Rectangle((j, i), 1, 1, fill=False, ec=C["cyan"], lw=2.4))
+        ax.add_patch(plt.Rectangle((j, i), 1, 1, fill=False, ec=C["orange"], lw=2.2))
     ax.set_yticklabels([labels.get(p, p) for p in pv.index], rotation=0)
     ax.set_xticklabels([f"{a:g}" for a in pv.columns], rotation=0)
     ax.set_xlabel("α")
     ax.set_ylabel("")
-    ax.set_title("Regret por política e preço (contorno = melhor em cada α)")
+    ax.set_title("Diferença de custo frente ao Oracle")
     ax.grid(False)
     headline(
         fig,
         title or "Como o preço do retreino muda a melhor política",
         subtitle
         or (
-            "Com retreino barato vale retreinar sempre; com retreino caro, quanto menos melhor — o ponto de "
-            "virada define a política adequada."
+            "Quanto menor o custo, melhor. O menor custo pode mudar de política conforme o preço do retreino."
         ),
         caption
         or (
             "esquerda: custo médio de cada política conforme o preço α do retreino (faixa = desvio-padrão "
-            "entre janelas/seeds). Direita: regret (custo menos o do Oracle) por política e preço; o "
-            "contorno ciano marca a melhor política não-oracle em cada α."
+            "entre janelas/seeds). Direita: regret é o custo menos o do Oracle. Em cada coluna, o contorno "
+            "laranja marca uma política de menor custo entre as opções implantáveis."
         ),
     )
     return fig
@@ -1107,19 +1113,23 @@ def plot_hparam_panels(sweeps, *, ncols=3, title=None, subtitle=None, caption=No
             [sw["mean"][b]],
             s=190,
             marker="*",
-            color=C["red"],
+            color=C["orange"],
             edgecolor="white",
             zorder=6,
             label="melhor",
         )
         ax.set_xticks(x)
-        ax.set_xticklabels([str(v) for v in sw["values"]], fontsize=8.5)
+        none_label = "Todos" if sw.get("xlabel") == "upf_forecast" else "Calib."
+        ax.set_xticklabels([str(v) if v is not None else none_label for v in sw["values"]], fontsize=9)
         ax.set_title(sw["title"], fontsize=11)
-        ax.set_xlabel(sw.get("xlabel", ""))
         ax.set_ylabel("regret vs. Oracle")
     for ax in axes.ravel()[n:]:
         ax.axis("off")
-    axes.ravel()[0].legend(loc="best", fontsize=8)
+    handles = [
+        Line2D([], [], marker="o", markerfacecolor="none", color=C["ink"], ls="", label="Valor atual"),
+        Line2D([], [], marker="*", color=C["orange"], ls="", label="Menor regret observado"),
+    ]
+    axes.ravel()[0].legend(handles=handles, loc="best", fontsize=9)
     headline(
         fig,
         title or "Varredura de hiperparâmetros",
@@ -1129,7 +1139,8 @@ def plot_hparam_panels(sweeps, *, ncols=3, title=None, subtitle=None, caption=No
         or (
             "cada painel varia um hiperparâmetro mantendo os demais nos valores atuais da campanha. A linha "
             "é o regret médio frente ao Oracle (menor = melhor), a faixa é o intervalo de 95% entre janelas "
-            "e seeds; o círculo marca o valor hoje configurado e a estrela vermelha, o melhor valor testado."
+            "e seeds. O círculo vazio marca o valor atual. A estrela laranja marca o menor regret observado. "
+            "«Calib.» indica calibração offline. «Todos» usa os lotes restantes."
         ),
     )
     return fig
