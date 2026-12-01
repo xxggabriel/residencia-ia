@@ -154,7 +154,10 @@ def test_continual_task_metrics_require_comparator_and_prior_probe_scores():
     assert without_references["IM"]["reason"] == "missing_joint_baseline"
 
 
-def test_reference_campaign_sweep_and_reserved_probes():
+def test_reference_campaign_sweep_and_reserved_probes(tmp_path):
+    from continual_bench.infrastructure.object_store import LocalObjectStore
+    from continual_bench.prequential.artifacts import publish_attempt
+
     cfg = load_campaign("configs/campaigns/prequential/smoke.yaml")
     cfg["models"] = [cfg["models"][0]]
     cfg["policies"] = ["upf", "cara", "cara_cumulative", "cara_periodic", "oracle"]
@@ -185,6 +188,15 @@ def test_reference_campaign_sweep_and_reserved_probes():
         if unit["policy"] == "oracle":
             _, expected = prepared[unit["model"], 42].schedule(0.0)
             assert tables["costs"][0]["cost"] == pytest.approx(expected)
+            receipt = publish_attempt(
+                LocalObjectStore(tmp_path),
+                plan,
+                unit,
+                "oracle-fixture",
+                tables,
+                snapshots=result.snapshots,
+            )
+            assert receipt["tables"]["continual"]["rows"] == 12
 
 
 def test_resume_upf_keeps_calibration_and_released_observations():
