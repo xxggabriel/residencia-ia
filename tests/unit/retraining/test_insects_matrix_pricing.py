@@ -115,7 +115,16 @@ def test_insects_72_and_pilot_configs_validate_and_expand():
     incremental_cases = [c for c in pilot_plan["cases"] if c.mode == "incremental"]
     assert {c.policy.name for c in streaming_cases} == {"none", "online", "drift"}
     assert {c.policy.name for c in incremental_cases} == {"none", "online", "drift", "cara", "upf", "oracle"}
-    assert all(c.dataset.samples == 100000 for c in pilot_plan["cases"])
+    full_rows = {
+        "insects_abrupt_imbalanced": 355_275,
+        "insects_incremental_abrupt_reoccurring_imbalanced": 452_044,
+    }
+    assert {(c.dataset.name, c.dataset.samples) for c in pilot_plan["cases"]} == set(full_rows.items())
+
+    pilot_prefix = load_model(ExperimentMatrix, CONFIGS / "matrices/insects-pilot-5pct.yaml")
+    assert {(c.dataset.name, c.dataset.samples) for c in pilot_prefix.plan()["cases"]} == {
+        (dataset, round(rows * 0.05)) for dataset, rows in full_rows.items()
+    }
 
 
 def test_end_to_end_run_observations_pricing_regimes_and_paired_comparison(tmp_path):

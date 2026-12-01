@@ -384,9 +384,18 @@ def _decode_feature_sample(payload: dict[str, Any] | list) -> np.ndarray | csr_m
 def serialize_seed_result(protocol: str, seed_result: tuple[Any, ...]) -> bytes:
     """Serialize a CARA or UPF seed matrix tuple to gzipped JSON (zero-checkpoint compliant)."""
     if protocol == "cara":
-        seed, offline_cost, online_cost, accuracy_online, detector_retrains, fit_times, sample_counts = (
-            seed_result
-        )
+        (
+            seed,
+            offline_cost,
+            online_cost,
+            accuracy_online,
+            detector_retrains,
+            fit_times,
+            sample_counts,
+            *extra,
+        ) = seed_result
+        if len(extra) > 1:
+            raise ValueError("Unexpected fields in CARA seed result")
         payload = {
             "protocol": "cara",
             "seed": int(seed),
@@ -397,6 +406,10 @@ def serialize_seed_result(protocol: str, seed_result: tuple[Any, ...]) -> bytes:
             "fit_times": [float(x) for x in fit_times],
             "sample_counts": [int(x) for x in sample_counts],
         }
+        if extra:
+            payload["label_metrics_online"] = {
+                name: np.asarray(values, dtype=np.float64).tolist() for name, values in extra[0].items()
+            }
     elif protocol == "upf":
         seed, matrix, detector_schedules = seed_result
         payload = {
@@ -433,7 +446,7 @@ def deserialize_seed_result(data: bytes) -> tuple[Any, ...]:
     payload = json.loads(gzip.decompress(data).decode("utf-8"))
     proto = payload["protocol"]
     if proto == "cara":
-        return (
+        result = (
             int(payload["seed"]),
             np.asarray(payload["offline_cost"], dtype=np.float64),
             np.asarray(payload["online_cost"], dtype=np.float64),
@@ -442,6 +455,15 @@ def deserialize_seed_result(data: bytes) -> tuple[Any, ...]:
             [float(x) for x in payload["fit_times"]],
             [int(x) for x in payload["sample_counts"]],
         )
+        if "label_metrics_online" in payload:
+            return (
+                *result,
+                {
+                    name: np.asarray(values, dtype=np.float64)
+                    for name, values in payload["label_metrics_online"].items()
+                },
+            )
+        return result
     if proto == "upf":
         m = payload["matrix"]
         mat = PerformanceMatrix(

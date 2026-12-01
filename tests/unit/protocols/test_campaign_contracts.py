@@ -167,6 +167,22 @@ def test_when_to_retrain_campaign_replays_all_policies(
     assert events and all(event["train_samples"] == event["window_size"] == 64 for event in events)
 
 
+def test_cara_seed_result_round_trips_current_and_legacy_records() -> None:
+    values = np.array([[0.25, np.nan], [0.0, 0.75]])
+    legacy = (42, values, values, values, {"adwin": [2]}, [0.15], [20])
+    restored = deserialize_seed_result(serialize_seed_result("cara", legacy))
+    assert len(restored) == 7
+    assert restored[0] == legacy[0]
+    assert restored[4:] == legacy[4:]
+    for actual, expected in zip(restored[1:4], legacy[1:4], strict=True):
+        np.testing.assert_allclose(actual, expected, equal_nan=True)
+
+    current = (*legacy, {"macro_f1": values})
+    restored = deserialize_seed_result(serialize_seed_result("cara", current))
+    assert len(restored) == 8
+    np.testing.assert_allclose(restored[7]["macro_f1"], values, equal_nan=True)
+
+
 def test_upf_seed_matrix_supports_sparse_cara_batches() -> None:
     def synthetic_sparse_stream(spec: StreamDatasetSpec):
         assert spec.protocol == "cara"
