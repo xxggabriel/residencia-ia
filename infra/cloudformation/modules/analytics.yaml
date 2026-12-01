@@ -288,6 +288,237 @@ Resources:
             - {Name: p_2, Type: double}
             - {Name: p_3, Type: double}
 
+  PrequentialFactualTable:
+    Type: AWS::Glue::Table
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseName: !Ref Database
+      TableInput:
+        Name: prequential_factual_v1
+        TableType: EXTERNAL_TABLE
+        Parameters:
+          classification: parquet
+          projection.enabled: "true"
+          projection.campaign_id.type: injected
+          projection.run_id.type: injected
+          projection.attempt_key.type: injected
+          projection.artifact_sha256.type: injected
+          storage.location.template: !Sub "s3://${DataBucketName}/campaigns/${!campaign_id}/prequential-v1/runs/${!run_id}/attempts/${!attempt_key}/tables/factual/${!artifact_sha256}/"
+        PartitionKeys:
+          - {Name: campaign_id, Type: string}
+          - {Name: run_id, Type: string}
+          - {Name: attempt_key, Type: string}
+          - {Name: artifact_sha256, Type: string}
+        StorageDescriptor:
+          Location: !Sub "s3://${DataBucketName}/campaigns/"
+          InputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat
+          OutputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetOutputFormat
+          SerdeInfo: {SerializationLibrary: org.apache.hadoop.hive.ql.io.parquet.serde.ParquetHiveSerDe}
+          Columns:
+            - {Name: dataset, Type: string}
+            - {Name: revision, Type: string}
+            - {Name: protocol, Type: string}
+            - {Name: model, Type: string}
+            - {Name: policy, Type: string}
+            - {Name: seed, Type: bigint}
+            - {Name: sequence, Type: bigint}
+            - {Name: event_id, Type: string}
+            - {Name: batch, Type: bigint}
+            - {Name: version, Type: bigint}
+            - {Name: update_count, Type: bigint}
+            - {Name: label, Type: bigint}
+            - {Name: released_at, Type: bigint}
+            - {Name: probabilities, Type: "array<double>"}
+            - {Name: prediction, Type: bigint}
+            - {Name: payload_json, Type: string}
+
+  PrequentialReplayTable:
+    Type: AWS::Glue::Table
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseName: !Ref Database
+      TableInput:
+        Name: prequential_replay_v1
+        TableType: EXTERNAL_TABLE
+        Parameters:
+          classification: parquet
+          projection.enabled: "true"
+          projection.campaign_id.type: injected
+          projection.run_id.type: injected
+          projection.attempt_key.type: injected
+          projection.artifact_sha256.type: injected
+          storage.location.template: !Sub "s3://${DataBucketName}/campaigns/${!campaign_id}/prequential-v1/runs/${!run_id}/attempts/${!attempt_key}/tables/replay/${!artifact_sha256}/"
+        PartitionKeys:
+          - {Name: campaign_id, Type: string}
+          - {Name: run_id, Type: string}
+          - {Name: attempt_key, Type: string}
+          - {Name: artifact_sha256, Type: string}
+        StorageDescriptor:
+          Location: !Sub "s3://${DataBucketName}/campaigns/"
+          InputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat
+          OutputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetOutputFormat
+          SerdeInfo: {SerializationLibrary: org.apache.hadoop.hive.ql.io.parquet.serde.ParquetHiveSerDe}
+          Columns:
+            - {Name: dataset, Type: string}
+            - {Name: revision, Type: string}
+            - {Name: protocol, Type: string}
+            - {Name: model, Type: string}
+            - {Name: policy, Type: string}
+            - {Name: seed, Type: bigint}
+            - {Name: batch, Type: bigint}
+            - {Name: version, Type: bigint}
+            - {Name: cohort, Type: string}
+            - {Name: support, Type: bigint}
+            - {Name: accuracy, Type: double}
+            - {Name: macro_f1, Type: double}
+            - {Name: macro_precision, Type: double}
+            - {Name: macro_recall, Type: double}
+            - {Name: balanced_accuracy, Type: double}
+            - {Name: log_loss, Type: double}
+            - {Name: brier, Type: double}
+            - {Name: average_precision, Type: double}
+            - {Name: roc_auc, Type: double}
+            - {Name: payload_json, Type: string}
+
+  PrequentialReplayProbabilitiesTable:
+    Type: AWS::Glue::Table
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseName: !Ref Database
+      TableInput:
+        Name: prequential_replay_probabilities_v1
+        TableType: EXTERNAL_TABLE
+        Parameters:
+          classification: parquet
+          projection.enabled: "true"
+          projection.campaign_id.type: injected
+          projection.run_id.type: injected
+          projection.attempt_key.type: injected
+          projection.artifact_sha256.type: injected
+          storage.location.template: !Sub "s3://${DataBucketName}/campaigns/${!campaign_id}/prequential-v1/runs/${!run_id}/attempts/${!attempt_key}/tables/replay_probabilities/${!artifact_sha256}/"
+        PartitionKeys:
+          - {Name: campaign_id, Type: string}
+          - {Name: run_id, Type: string}
+          - {Name: attempt_key, Type: string}
+          - {Name: artifact_sha256, Type: string}
+        StorageDescriptor:
+          Location: !Sub "s3://${DataBucketName}/campaigns/"
+          InputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat
+          OutputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetOutputFormat
+          SerdeInfo: {SerializationLibrary: org.apache.hadoop.hive.ql.io.parquet.serde.ParquetHiveSerDe}
+          Columns:
+            - {Name: dataset, Type: string}
+            - {Name: revision, Type: string}
+            - {Name: protocol, Type: string}
+            - {Name: model, Type: string}
+            - {Name: policy, Type: string}
+            - {Name: seed, Type: bigint}
+            - {Name: batch, Type: bigint}
+            - {Name: version, Type: bigint}
+            - {Name: cohort, Type: string}
+            - {Name: sequence, Type: bigint}
+            - {Name: event_id, Type: string}
+            - {Name: label, Type: bigint}
+            - {Name: probabilities, Type: "array<double>"}
+            - {Name: payload_json, Type: string}
+
+  PrequentialPerClassTable:
+    Type: AWS::Glue::Table
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseName: !Ref Database
+      TableInput:
+        Name: prequential_per_class_v1
+        TableType: EXTERNAL_TABLE
+        Parameters:
+          classification: parquet
+          projection.enabled: "true"
+          projection.campaign_id.type: injected
+          projection.run_id.type: injected
+          projection.attempt_key.type: injected
+          projection.artifact_sha256.type: injected
+          storage.location.template: !Sub "s3://${DataBucketName}/campaigns/${!campaign_id}/prequential-v1/runs/${!run_id}/attempts/${!attempt_key}/tables/per_class/${!artifact_sha256}/"
+        PartitionKeys:
+          - {Name: campaign_id, Type: string}
+          - {Name: run_id, Type: string}
+          - {Name: attempt_key, Type: string}
+          - {Name: artifact_sha256, Type: string}
+        StorageDescriptor:
+          Location: !Sub "s3://${DataBucketName}/campaigns/"
+          InputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat
+          OutputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetOutputFormat
+          SerdeInfo: {SerializationLibrary: org.apache.hadoop.hive.ql.io.parquet.serde.ParquetHiveSerDe}
+          Columns:
+            - {Name: dataset, Type: string}
+            - {Name: revision, Type: string}
+            - {Name: protocol, Type: string}
+            - {Name: model, Type: string}
+            - {Name: policy, Type: string}
+            - {Name: seed, Type: bigint}
+            - {Name: batch, Type: bigint}
+            - {Name: version, Type: bigint}
+            - {Name: cohort, Type: string}
+            - {Name: label, Type: bigint}
+            - {Name: support, Type: bigint}
+            - {Name: precision, Type: double}
+            - {Name: recall, Type: double}
+            - {Name: f1, Type: double}
+            - {Name: average_precision, Type: double}
+            - {Name: roc_auc, Type: double}
+            - {Name: payload_json, Type: string}
+
+  PrequentialAlarmsTable:
+    Type: AWS::Glue::Table
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseName: !Ref Database
+      TableInput:
+        Name: prequential_alarms_v1
+        TableType: EXTERNAL_TABLE
+        Parameters:
+          classification: parquet
+          projection.enabled: "true"
+          projection.campaign_id.type: injected
+          projection.run_id.type: injected
+          projection.attempt_key.type: injected
+          projection.artifact_sha256.type: injected
+          storage.location.template: !Sub "s3://${DataBucketName}/campaigns/${!campaign_id}/prequential-v1/runs/${!run_id}/attempts/${!attempt_key}/tables/alarms/${!artifact_sha256}/"
+        PartitionKeys:
+          - {Name: campaign_id, Type: string}
+          - {Name: run_id, Type: string}
+          - {Name: attempt_key, Type: string}
+          - {Name: artifact_sha256, Type: string}
+        StorageDescriptor:
+          Location: !Sub "s3://${DataBucketName}/campaigns/"
+          InputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat
+          OutputFormat: org.apache.hadoop.hive.ql.io.parquet.MapredParquetOutputFormat
+          SerdeInfo: {SerializationLibrary: org.apache.hadoop.hive.ql.io.parquet.serde.ParquetHiveSerDe}
+          Columns:
+            - {Name: dataset, Type: string}
+            - {Name: revision, Type: string}
+            - {Name: protocol, Type: string}
+            - {Name: model, Type: string}
+            - {Name: policy, Type: string}
+            - {Name: seed, Type: bigint}
+            - {Name: alarm, Type: string}
+            - {Name: detector, Type: string}
+            - {Name: role, Type: string}
+            - {Name: kind, Type: string}
+            - {Name: batch, Type: bigint}
+            - {Name: decision_batch, Type: bigint}
+            - {Name: sequence, Type: bigint}
+            - {Name: released_at, Type: bigint}
+            - {Name: served_version, Type: bigint}
+            - {Name: served_update_count, Type: bigint}
+            - {Name: action, Type: string}
+            - {Name: reason, Type: string}
+            - {Name: promoted_version, Type: bigint}
+            - {Name: cutoff, Type: bigint}
+            - {Name: effective_from, Type: bigint}
+            - {Name: retrospective, Type: boolean}
+            - {Name: caused_action, Type: boolean}
+            - {Name: payload_json, Type: string}
+
 Outputs:
   DatabaseName:
     Value: !Ref Database

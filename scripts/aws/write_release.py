@@ -8,11 +8,13 @@ moving `latest` never changes a campaign that already started.
 """
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 SPOT_BACKEND = "batch-fargate-spot"
 STABLE_FIELDS = (
@@ -24,6 +26,7 @@ STABLE_FIELDS = (
     "job_definitions",
     "control_function",
     "benchmark_compute",
+    "prequential",
 )
 
 
@@ -67,6 +70,35 @@ def compose(outputs: dict, build: dict, git_sha: str, stack: str, execution_id: 
         manifest["benchmark_compute"] = SPOT_BACKEND
     validate(manifest)
     return manifest
+
+
+def workflow_release(outputs: dict) -> dict:
+    version = outputs["BenchmarkStateMachineVersionArn"]
+    if not re.fullmatch(r"arn:aws:states:[a-z0-9-]+:\d{12}:stateMachine:[\w-]+-benchmark:\d+", version):
+        raise SystemExit("Benchmark workflow must be a version-qualified ARN")
+    root = Path(__file__).resolve().parents[2]
+    substitutions = {
+        "ControlFunction": outputs["ControlFunctionVersionArn"],
+        "EndpointsFunction": outputs["EndpointsVersionArn"],
+        "JobQueue": outputs["JobQueueArn"],
+        "Project": version.split(":")[-2].removesuffix("-benchmark"),
+        "MapResultsBucket": outputs["BenchmarkArtifactsBucket"],
+    }
+    definition = json.loads(
+        re.sub(
+            r"\$\{(\w+)\}",
+            lambda match: substitutions[match[1]],
+            (root / "infra/statemachines/benchmark.asl.json").read_text(),
+        )
+    )
+    return {
+        "state_machine_arn": version,
+        "definition_sha256": hashlib.sha256(
+            json.dumps(definition, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest(),
+        "endpoints_function": substitutions["EndpointsFunction"],
+        "requirements_sha256": hashlib.sha256((root / "requirements-aws.lock").read_bytes()).hexdigest(),
+    }
 
 
 def validate(manifest: dict):
@@ -140,6 +172,8 @@ def main():
     build = json.loads(open(args.build_output).read())
     outputs = stack_outputs(args.stack)
     manifest = compose(outputs, build, args.git_sha, args.stack, args.pipeline_execution_id)
+    if "BenchmarkStateMachineVersionArn" in outputs:
+        manifest["prequential"] = workflow_release(outputs)
     kms_key_arn = outputs["DataKeyArn"]
     for role, image in manifest["images"].items():
         if ecr_digest(image["repository"], image["tag"]) != image["digest"]:

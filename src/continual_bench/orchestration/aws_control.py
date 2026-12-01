@@ -20,7 +20,7 @@ from continual_bench.application.cloud.contracts import (
     DatasetRequest,
     SnapshotRef,
 )
-from continual_bench.infrastructure.object_store import put_json
+from continual_bench.infrastructure.object_store import get_json, put_json
 
 TERMINAL_EXECUTION = ("FAILED", "TIMED_OUT", "ABORTED")
 
@@ -72,6 +72,11 @@ class Context:
             queue_excess=queue_excess,
         )
 
+    def prequential_profile(self, release, profile):
+        from continual_bench.prequential.cloud import inspect_profile
+
+        return inspect_profile(release, profile)
+
     @property
     def project_root(self):
         return self.env.get("BENCH_PROJECT_ROOT") or self.env.get("LAMBDA_TASK_ROOT") or "."
@@ -100,6 +105,38 @@ def plan_campaign(ctx, event):
         raise planning.CampaignConflict(f"Release {release.git_sha} does not run benchmarks on Fargate Spot")
     if ctx.store.head(layout.cancelled_key(request.campaign_id)) is not None:
         raise planning.CampaignConflict(f"Campaign {request.campaign_id} was explicitly cancelled")
+    if request.matrix.kind == "prequential":
+        from continual_bench.prequential.artifacts import publish_plan
+        from continual_bench.prequential.cloud import build_cloud_plan
+
+        dry_run = event.get("dry_run") is True
+        plan, evidence = build_cloud_plan(ctx, request, release, dry_run=dry_run)
+        if dry_run:
+            return {"plan": plan["prequential"], "evidence": evidence, "dry_run": True}
+        plan_key = layout.plan_key(request.campaign_id)
+        if ctx.store.head(plan_key) is not None:
+            existing = get_json(ctx.store, plan_key)
+            if "prequential" in existing:
+                # Current admission can become narrower without changing the immutable plan.
+                plan["concurrency"] = existing["concurrency"]
+        # Publish the campaign request and unit envelopes before returning work to the Map.
+        published = planning.publish_plan(ctx.store, plan)
+        scientific_ref = publish_plan(ctx.store, plan["prequential"])
+        put_json(
+            ctx.store,
+            f"{layout.campaign_prefix(request.campaign_id)}/preflight/{_stamp()}.json",
+            {**evidence, "scientific_plan": scientific_ref},
+        )
+        return {
+            **published,
+            "scientific_plan": scientific_ref,
+            "timeouts": plan["timeouts"],
+            "max_attempts": plan["max_attempts"],
+            "bucket": ctx.env["BENCH_BUCKET"],
+            "control_function": release.control_function,
+            "concurrency": min(published["concurrency"], evidence["capacity"]["concurrency"]),
+            "capacity": evidence["capacity"],
+        }
     snapshot = snapshots.verify_snapshot(ctx.store, request.snapshot) if request.snapshot else None
     stream_manifest = None
     if request.matrix.kind == "stream":

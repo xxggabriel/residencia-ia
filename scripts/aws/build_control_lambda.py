@@ -30,7 +30,7 @@ PACKAGES = (
     "typing-inspection",
     "pyyaml",
 )
-CONFIGS = ("configs/base", "configs/matrices", "configs/contracts")
+CONFIGS = ("configs/base", "configs/matrices", "configs/contracts", "configs/campaigns/prequential")
 FIXED_TIME = (2026, 1, 1, 0, 0, 0)
 
 

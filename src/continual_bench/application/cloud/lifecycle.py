@@ -213,6 +213,10 @@ def verify_publication(store, final, contract_sha256):
 
 def consolidate(store, campaign_id: str, results=None, *, clock=time.time) -> dict:
     plan = get_json(store, layout.plan_key(campaign_id))
+    if "prequential" in plan:
+        from continual_bench.prequential.artifacts import consolidate as consolidate_prequential
+
+        return consolidate_prequential(store, plan["prequential"])
     spot = plan["release"].get("benchmark_compute") == SPOT_BACKEND
     reported_by_run = reported_outcomes(results)
     units, analytics_errors = [], []

@@ -100,6 +100,7 @@ class ReleaseManifest(Strict):
         exclude_if=lambda value: value is None,
     )
     pipeline_execution_id: str | None = None
+    prequential: dict[str, str] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @field_validator("job_definitions")
     @classmethod
@@ -229,15 +230,52 @@ class BenchmarkWorkload(Strict):
     on_incompatible: Literal["skip", "error"] = "skip"
 
 
+class PrequentialWorkload(Strict):
+    kind: Literal["prequential"] = "prequential"
+    path: str = Field(pattern=r"^configs/campaigns/prequential/[A-Za-z0-9_.-]+\.ya?ml$")
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    resource_profile: Literal["release"] = "release"
+    grid_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    use_mlflow: bool = False
+    tracking_uri: str | None = None
+    max_fargate_usd: float = Field(gt=0, allow_inf_nan=False)
+    max_task_attempts: int = Field(default=5, ge=1, le=25)
+
+    @model_validator(mode="after")
+    def tracking_target(self):
+        from urllib.parse import urlsplit
+
+        if self.use_mlflow:
+            parts = urlsplit(self.tracking_uri or "")
+            explicit_https = (
+                parts.scheme == "https"
+                and parts.hostname
+                and not (parts.username or parts.password or parts.query or parts.fragment)
+            )
+            if not explicit_https and not re.fullmatch(
+                r"arn:aws:sagemaker:[a-z0-9-]+:\d{12}:mlflow-(app|tracking-server)/[\w-]+",
+                self.tracking_uri or "",
+            ):
+                raise ValueError("MLflow requires an explicit credential-free HTTPS URI or SageMaker ARN")
+        elif self.tracking_uri:
+            raise ValueError("tracking_uri requires use_mlflow=true")
+        return self
+
+
 class CampaignRequest(Strict):
     campaign_id: str = Field(pattern=CAMPAIGN_ID)
     dataset: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]*$")
     scope: Literal["smoke", "full"] | None = None
     snapshot: SnapshotRef | None = None
     release: str = Field(default="latest", pattern=r"^(latest|[0-9a-f]{40})$")
-    matrix: ZiaMatrix | StreamMatrix | ExperimentMatrixRef | ProjectSuite | BenchmarkWorkload = Field(
-        default_factory=ZiaMatrix, discriminator="kind"
-    )
+    matrix: (
+        ZiaMatrix
+        | StreamMatrix
+        | ExperimentMatrixRef
+        | ProjectSuite
+        | BenchmarkWorkload
+        | PrequentialWorkload
+    ) = Field(default_factory=ZiaMatrix, discriminator="kind")
     source_digests: dict[str, str] = Field(default_factory=dict, exclude_if=lambda value: not value)
     max_parallel: int | None = Field(default=None, ge=1, le=256, exclude_if=lambda value: value is None)
     max_attempts: int = Field(default=2, ge=1, le=5)
@@ -280,6 +318,9 @@ class CampaignRequest(Strict):
                 raise ValueError("stream campaigns require dataset/scope and no Zia snapshot")
             if set(self.source_digests) != {self.dataset}:
                 raise ValueError("stream campaigns require exactly the dataset prepared source digest")
+        elif self.matrix.kind == "prequential":
+            if self.snapshot or self.dataset or self.scope or self.source_digests or self.release == "latest":
+                raise ValueError("prequential requires a pinned release and the source in its campaign YAML")
         elif self.snapshot is not None:
             raise ValueError("matrix campaigns use source_digests for external data")
         return self
@@ -290,7 +331,7 @@ class RunUnit(Strict):
 
     run_id: str = Field(pattern=r"^[0-9a-f]{20}$")
     campaign_id: str = Field(pattern=CAMPAIGN_ID)
-    kind: Literal["zia", "matrix_case"]
+    kind: Literal["zia", "matrix_case", "prequential"]
     params: dict
     contract: dict
     contract_sha256: str
