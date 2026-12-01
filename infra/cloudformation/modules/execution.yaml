@@ -292,6 +292,11 @@ Resources:
                   - !Sub "${DataBucketArn}/campaigns/*/prequential-v1/plan.json"
                   - !Sub "${DataBucketArn}/campaigns/*/prequential-v1/models/*.bin"
                 Condition: {StringEquals: {aws:SourceVpce: !Ref S3GatewayEndpointId}}
+              - Sid: AbortPrequentialSnapshotUpload
+                Effect: Allow
+                Action: s3:AbortMultipartUpload
+                Resource: !Sub "${DataBucketArn}/campaigns/*/prequential-v1/models/*.bin"
+                Condition: {StringEquals: {aws:SourceVpce: !Ref S3GatewayEndpointId}}
               - Sid: ListForAccurateNotFound
                 # Without ListBucket, HeadObject on an absent key answers 403 instead of 404, and
                 # the conditional-publication checks (final manifest, snapshot marker) need 404.

@@ -203,6 +203,53 @@ def test_worker_resubmits_after_lost_receipt_and_selects_only_completed_attempt(
     assert receipt["execution"]["source"]["prepared_sha256"] == plan["config"]["dataset"]["sha256"]
 
 
+@pytest.mark.parametrize("boundary", ["next_batch", "next_replay"])
+def test_disk_spool_restores_delayed_labels_and_model_snapshots(cloud_case, tmp_path, monkeypatch, boundary):
+    from continual_bench.prequential.sources import open_source
+
+    ctx, request, release = cloud_case
+    path = ctx.project_root / SMOKE
+    config = yaml.safe_load(path.read_text())
+    config["protocol"]["label_delay"] = 2
+    path.write_text(yaml.safe_dump(config))
+    request["matrix"]["sha256"] = sha256_path(path)
+    aws_control.plan_campaign(ctx, {"request": request})
+    cloud_plan = get_json(ctx.store, layout.plan_key(request["campaign_id"]))
+    plan = cloud_plan["prequential"]
+    unit = RunUnit.model_validate(next(u for u in cloud_plan["units"] if u["labels"]["policy"] == "online"))
+    scientific = unit.params["prequential_unit"]
+    local = engine.run_unit(plan, scientific, open_source(plan["config"]))
+    local_store = LocalObjectStore(tmp_path / "local-baseline")
+    baseline = artifacts.publish_attempt(
+        local_store, plan, scientific, "baseline", local.tables, snapshots=local.snapshots
+    )
+    save = cloud._CheckpointAdapter.save
+    crashed = False
+
+    def interrupt(adapter, fingerprint, state):
+        nonlocal crashed
+        save(adapter, fingerprint, state)
+        if not crashed and state[boundary] == 1:
+            crashed = True
+            raise InterruptedError("simulated interruption after checkpoint")
+
+    monkeypatch.setattr(cloud._CheckpointAdapter, "save", interrupt)
+    env = {
+        "AWS_BATCH_JOB_ID": "spooled",
+        "AWS_BATCH_JOB_ATTEMPT": "1",
+        "BENCH_CHECKPOINT_INTERVAL_SECONDS": "0.000001",
+        "BENCH_GIT_REVISION": release.git_sha,
+        "BENCH_IMAGE_DIGEST": release.images["runtime"].digest,
+    }
+    with pytest.raises(InterruptedError, match="after checkpoint"):
+        cloud.execute_unit(ctx.store, unit, tmp_path / "first", env)
+    marker = cloud.execute_unit(ctx.store, unit, tmp_path / "second", env | {"AWS_BATCH_JOB_ATTEMPT": "2"})
+    final = artifacts.read_manifest(ctx.store, marker["scientific_final"])
+    receipt = artifacts.read_manifest(ctx.store, final["selected_attempt"])
+    assert receipt["execution"]["resumed_from"]
+    assert receipt["scientific_sha256"] == baseline["scientific_sha256"]
+
+
 def test_resume_prefers_verified_receipt_from_previous_attempt(cloud_case, tmp_path, monkeypatch):
     ctx, request, _ = cloud_case
     aws_control.plan_campaign(ctx, {"request": request})

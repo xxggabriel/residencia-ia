@@ -221,6 +221,18 @@ def _put_json(store, key, document):
     return _put_bytes(store, key, json_bytes(document), "application/json")
 
 
+def _publish_snapshot(store, root, snapshot):
+    content_type = "application/octet-stream"
+    if not isinstance(snapshot, Path):
+        return _put_bytes(store, f"{root}/models/{sha256_bytes(snapshot)}.bin", snapshot, content_type)
+    digest = sha256_path(snapshot)
+    key = f"{root}/models/{digest}.bin"
+    try:
+        return _ref(store.put_file(key, snapshot, if_absent=True, sha256=digest, content_type=content_type))
+    except ObjectExists:
+        return _same_object(store, key, digest, snapshot.stat().st_size)
+
+
 def verify_ref(store, reference):
     key = reference["key"]
     info = _same_object(store, key, reference["sha256"], reference["size"])
@@ -517,8 +529,7 @@ def publish_attempt(store, plan, unit, attempt_id, tables, *, snapshots=None, ex
         if set(snapshots) != coverage.versions.keys():
             raise ValueError("snapshot IDs differ from the version catalog")
         for version, model in snapshots.items():
-            key = f"{_root(plan)}/models/{sha256_bytes(model)}.bin"
-            models[str(version)] = _put_bytes(store, key, model, "application/octet-stream")
+            models[str(version)] = _publish_snapshot(store, _root(plan), model)
     scientific_digest = sha256_bytes(
         json_bytes(
             {name: item["scientific_sha256"] for name, item in descriptors.items() if name != "resources"}
