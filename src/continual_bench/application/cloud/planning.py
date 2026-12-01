@@ -432,7 +432,10 @@ def publish_plan(store, plan: dict) -> dict:
     for unit in plan["units"]:
         put_json_once(store, unit["unit_key"], unit)
     items = map_items(plan, store)
-    put_json(store, layout.plan_items_key(campaign), items)
+    if "prequential" in plan:
+        put_json_once(store, layout.plan_items_key(campaign), items)
+    else:
+        put_json(store, layout.plan_items_key(campaign), items)
     return {
         "plan_uri": store.uri(layout.plan_key(campaign)),
         "items_uri": store.uri(layout.plan_items_key(campaign)),

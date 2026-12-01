@@ -61,16 +61,21 @@ def test_job_definitions_match_the_reference_campaign():
     resources = template("modules/execution.yaml")["Resources"]
     root = template("root.yaml")["Parameters"]
     params = template("modules/execution.yaml")["Parameters"]
-    # 2 vCPU on Fargate Spot; 4096 MiB is the smallest memory Fargate accepts with 2 vCPU.
-    assert (params["BenchmarkVcpus"]["Default"], params["BenchmarkMemoryMiB"]["Default"]) == ("2", 4096)
-    assert (root["BenchmarkVcpus"]["Default"], root["BenchmarkMemoryMiB"]["Default"]) == ("2", 4096)
+    for section in (params, root):
+        assert section["BenchmarkVcpus"]["Default"] == "1"
+        assert section["BenchmarkMemoryMiB"]["Default"] == 2048
+        assert section["BenchmarkVcpus"]["AllowedValues"] == ["1"]
+        assert section["BenchmarkMemoryMiB"]["AllowedValues"] == [2048]
     benchmark = resources["BenchmarkJobDefinition"]["Properties"]["ContainerProperties"]
     assert benchmark["Command"][:4] == ["continual-bench", "aws", "run-unit", "--unit-uri"]
     assert benchmark["User"] == "1000" and benchmark["NetworkConfiguration"]["AssignPublicIp"] == "DISABLED"
     benchmark_env = {item["Name"]: item["Value"] for item in benchmark["Environment"]}
-    assert benchmark_env["OMP_NUM_THREADS"] == "2"
-    assert benchmark_env["OPENBLAS_NUM_THREADS"] == "2"
-    assert benchmark_env["MKL_NUM_THREADS"] == "2"
+    assert benchmark["ResourceRequirements"] == [
+        {"Type": "VCPU", "Value": {"Ref": "BenchmarkVcpus"}},
+        {"Type": "MEMORY", "Value": {"Ref": "BenchmarkMemoryMiB"}},
+    ]
+    for variable in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        assert benchmark_env[variable] == {"Ref": "BenchmarkVcpus"}
     assert benchmark_env["BENCH_BENCHMARK_VCPUS"] == {"Ref": "BenchmarkVcpus"}
     prepare = resources["PrepareJobDefinition"]["Properties"]["ContainerProperties"]
     assert prepare["ResourceRequirements"] != benchmark["ResourceRequirements"]
@@ -595,8 +600,10 @@ def test_runtime_parameters_pin_build_outputs():
             "ml": {"repository": "m", "digest": "sha256:" + "2" * 64},
         },
     }
-    values = {p["ParameterKey"]: p["ParameterValue"] for p in compose(build, {"EnableStreaming": "true"})}
+    overrides = {"EnableStreaming": "true", "BenchmarkVcpus": "2", "BenchmarkMemoryMiB": "4096"}
+    values = {p["ParameterKey"]: p["ParameterValue"] for p in compose(build, overrides)}
     assert values["RuntimeImage"] == "r@sha256:" + "1" * 64 and values["EnableStreaming"] == "true"
+    assert (values["BenchmarkVcpus"], values["BenchmarkMemoryMiB"]) == ("1", "2048")
     with pytest.raises(SystemExit):
         compose(build, {"RuntimeImage": "r:latest"})
 

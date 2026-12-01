@@ -72,14 +72,13 @@ Parameters:
     Description: FARGATE_SPOT runs resumable benchmark attempts; FARGATE is on-demand.
   BenchmarkVcpus:
     Type: String
-    Default: "2"
-    AllowedValues: ["0.25", "0.5", "1", "2", "4", "8", "16"]
+    Default: "1"
+    AllowedValues: ["1"]
   BenchmarkMemoryMiB:
     Type: Number
-    Default: 4096
-    Description: >-
-      Task memory. Fargate accepts 4096-16384 MiB (1 GiB steps) with 2 vCPU; 2048 MiB is
-      only valid with 0.25, 0.5 or 1 vCPU.
+    Default: 2048
+    AllowedValues: [2048]
+    Description: Memory limit in MiB for each benchmark Fargate task.
   BenchmarkEphemeralGiB:
     Type: Number
     Default: 50
@@ -453,7 +452,7 @@ Resources:
                 # analytics/* is read back when a write-once row already exists (retries and
                 # repeated RecordAttempt calls compare the stored row instead of failing).
                 Effect: Allow
-                Action: [s3:GetObject]
+                Action: [s3:GetObject, s3:GetObjectVersion]
                 Resource:
                   - !Sub "${DataBucketArn}/releases/*"
                   - !Sub "${DataBucketArn}/datasets/*"
@@ -475,7 +474,7 @@ Resources:
                 Resource: !Ref DataKeyArn
               - Sid: ObserveBatch
                 Effect: Allow
-                Action: [batch:ListJobs, batch:DescribeJobs, batch:DescribeJobQueues, batch:DescribeComputeEnvironments]
+                Action: [batch:ListJobs, batch:DescribeJobs, batch:DescribeJobQueues, batch:DescribeComputeEnvironments, batch:DescribeJobDefinitions]
                 Resource: "*"
               - Sid: TerminateOnlyThisStacksJobs
                 Effect: Allow
@@ -515,7 +514,7 @@ Resources:
                 Resource: [!GetAtt ControlFunction.Arn, !Sub "${ControlFunction.Arn}:*"]
               - Effect: Allow
                 Action: lambda:InvokeFunction
-                Resource: !GetAtt EndpointsFunction.Arn
+                Resource: [!GetAtt EndpointsFunction.Arn, !Sub "${EndpointsFunction.Arn}:*"]
               - Sid: SubmitToThisStacksQueues
                 Effect: Allow
                 Action: batch:SubmitJob
@@ -567,7 +566,9 @@ Resources:
               - Sid: DistributedMapChildren
                 Effect: Allow
                 Action: [states:StartExecution]
-                Resource: !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${Project}-benchmark"
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${Project}-benchmark"
+                  - !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${Project}-benchmark:*"
               - Effect: Allow
                 Action: [states:DescribeExecution, states:StopExecution]
                 Resource:
@@ -705,9 +706,9 @@ Resources:
           - {Name: MLFLOW_ASYNC_LOGGING_THREADPOOL_SIZE, Value: "1"}
           - {Name: BENCH_MLFLOW_PUBLISH_CONCURRENCY, Value: "1"}
           - {Name: MLFLOW_ASYNC_LOGGING_BUFFERING_SECONDS, Value: "5"}
-          - {Name: OMP_NUM_THREADS, Value: "2"}
-          - {Name: OPENBLAS_NUM_THREADS, Value: "2"}
-          - {Name: MKL_NUM_THREADS, Value: "2"}
+          - {Name: OMP_NUM_THREADS, Value: !Ref BenchmarkVcpus}
+          - {Name: OPENBLAS_NUM_THREADS, Value: !Ref BenchmarkVcpus}
+          - {Name: MKL_NUM_THREADS, Value: !Ref BenchmarkVcpus}
 
   # ---------------------------------------------------------------- SageMaker MLflow App (serverless, $0/hr fixed cost)
   MlflowAppRole:
@@ -867,6 +868,7 @@ Resources:
           BENCH_MODEL_REGISTRY: !Ref EnableModelRegistry
           MLFLOW_TRACKING_URI: !If [MlflowTracking, !GetAtt MlflowApp.Arn, ""]
           BENCH_BENCHMARK_STATE_MACHINE_SUFFIX: !Sub ":${Project}-benchmark"
+          BENCH_GIT_REVISION: !Ref GitSha
       Tags:
         - {Key: cb-stack, Value: !Ref Project}
         - {Key: cb-component, Value: control}
@@ -1014,6 +1016,15 @@ Resources:
         - {Key: cb-stack, Value: !Ref Project}
         - {Key: cb-component, Value: interface-endpoints}
 
+  EndpointsVersion:
+    Type: AWS::Lambda::Version
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      FunctionName: !Ref EndpointsFunction
+      CodeSha256: !Ref ControlCodeSha256
+      Description: !Sub "git ${GitSha}"
+
   EndpointsCleanup:
     Type: AWS::Events::Rule
     Metadata:
@@ -1044,7 +1055,7 @@ Resources:
       DefinitionS3Location: ../../statemachines/benchmark.asl.json
       DefinitionSubstitutions:
         ControlFunction: !Ref ControlVersion
-        EndpointsFunction: !GetAtt EndpointsFunction.Arn
+        EndpointsFunction: !Ref EndpointsVersion
         JobQueue: !Ref JobQueue
         Project: !Ref Project
         MapResultsBucket: !Ref ArtifactsBucketName
@@ -1054,6 +1065,15 @@ Resources:
         Destinations: [{CloudWatchLogsLogGroup: {LogGroupArn: !GetAtt StatesLogGroup.Arn}}]
       Tags:
         - {Key: cb-stack, Value: !Ref Project}
+
+  BenchmarkStateMachineVersion:
+    Type: AWS::StepFunctions::StateMachineVersion
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: !Sub "git ${GitSha}"
+      StateMachineArn: !Ref BenchmarkStateMachine
+      StateMachineRevisionId: !GetAtt BenchmarkStateMachine.StateMachineRevisionId
 
   DatasetStateMachine:
     Type: AWS::StepFunctions::StateMachine
@@ -1076,6 +1096,12 @@ Resources:
         - {Key: cb-stack, Value: !Ref Project}
 
 Outputs:
+  BenchmarkArtifactsBucket:
+    Value: !Ref ArtifactsBucketName
+  BenchmarkStateMachineVersionArn:
+    Value: !Ref BenchmarkStateMachineVersion
+  EndpointsVersionArn:
+    Value: !Ref EndpointsVersion
   DataKeyArn:
     Value: !Ref DataKeyArn
   JobQueueArn:

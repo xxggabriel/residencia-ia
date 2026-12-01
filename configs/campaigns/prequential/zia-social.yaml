@@ -1,0 +1,117 @@
+name: zia-social
+dataset:
+  name: social
+  adapter: zia_parquet
+  revision: 8518bf04c105df75ab72c13bbec1e12b270eb92f
+  rows: 100000000
+  source: https://huggingface.co/datasets/ziadatalabs/FreeSocialNetwork100M/tree/8518bf04c105df75ab72c13bbec1e12b270eb92f
+  license: CC-BY-NC-4.0
+  license_reference: https://huggingface.co/datasets/ziadatalabs/FreeSocialNetwork100M/blob/8518bf04c105df75ab72c13bbec1e12b270eb92f/README.md
+  raw_filename: social_network_edges_100M.parquet
+  raw_sha256: 35460cf50ae36472e748c58c43aba0da7e85e6765f976daf1f1e92c45a4b69fa
+  filename: social/full-prequential.parquet
+  sha256: null
+  preparation: zia-prequential-v1
+  classes:
+  - follow
+  - friend
+  - block
+  - mute
+  features:
+  - same_region
+  - source_age
+  - target_age
+  - source_in
+  - source_out
+  - target_in
+  - target_out
+  target: edge_type enumerated as follow/friend/block/mute
+  order: sort by (created_date, edge_id), retain original IDs
+  time_unit: edge creation; source clock created_date converted to epoch milliseconds for sorting
+  transformation: Use node region and age at edge creation and degree strictly before that date. Exclude
+    interaction_weight, which grows after creation, and edge_type. Feature names and selection are fixed
+    by zia-prequential-v1.
+  raw_nodes_filename: social_network_nodes_3M.parquet
+  nodes_sha256: f1250d093dcf3ed5b4837e2f85fb4a8d5a5d3818e5d82e995c37eefb744235a4
+protocol:
+  name: zia-temporal-prequential-v1
+  initial_size: 250000
+  batch_size: 250000
+  label_delay: 1000
+  train_fraction: 0.8
+  clock_note: Label availability is a simulated 1000-event delay; publisher does not provide validated
+    target availability timestamps.
+  split_origin: Initial ordered block and temporal eligibility fixed before evaluation.
+models:
+- name: xgboost
+  params:
+    eta: 0.3
+    max_depth: 6
+    min_child_weight: 1
+    subsample: 1.0
+    colsample_bytree: 1.0
+  fit_rounds: 100
+  continuation_rounds: 10
+  origin: XGBoost from the cited design; numerical settings are fixed local choices, with eta and rounds
+    carried over from the legacy benchmark
+policies:
+- frozen
+- periodic_refit_recent
+- periodic_refit_history
+- periodic_finetune_recent
+- periodic_finetune_history
+- adwin_finetune
+- ddm_finetune
+- adwin_refit
+- ddm_refit
+- online
+- upf
+- cara
+- cara_cumulative
+- cara_periodic
+- oracle
+policy_settings:
+  period: 2
+  window_batches: 1
+  first_batch: 0
+cost:
+  mode: prospective
+  alpha_max: 1.0
+  operational_alpha: 0.3
+references:
+  calibration_batches: 1
+  history_batches: 16
+  n_points: 512
+  n_queries: 100
+  staleness: absolute
+  kappa_scale: 1.0
+  upf:
+    delta: 0.95
+    samples: 100
+    forecast_batches: 8
+  cara:
+    tau: 0.01
+  cara_cumulative:
+    tau_cum: 0.03
+  cara_periodic:
+    period: 2
+resources:
+  vcpus: 1
+  memory_mib: 2048
+  inference_rows: 65536
+seeds:
+- 42
+- 43
+- 44
+use_mlflow: false
+detectors:
+  adwin:
+    delta: 0.002
+    clock: 32
+    max_buckets: 5
+    min_window_length: 5
+    grace_period: 10
+  ddm:
+    warm_start: 30
+    warning_threshold: 2.0
+    drift_threshold: 3.0

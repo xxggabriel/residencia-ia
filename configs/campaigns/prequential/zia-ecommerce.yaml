@@ -1,0 +1,115 @@
+name: zia-ecommerce
+dataset:
+  name: ecommerce
+  adapter: zia_parquet
+  revision: d4f02e6ba4fd10c1c03a544d98f289908d427750
+  rows: 50000000
+  source: https://huggingface.co/datasets/ziadatalabs/FreeEcommerceOrders50M/tree/d4f02e6ba4fd10c1c03a544d98f289908d427750
+  license: CC-BY-NC-4.0
+  license_reference: https://huggingface.co/datasets/ziadatalabs/FreeEcommerceOrders50M/blob/d4f02e6ba4fd10c1c03a544d98f289908d427750/README.md
+  raw_filename: ecommerce_50M.parquet
+  raw_sha256: 163589081eaeca83cccacc0405f59d4be149615ddd622069362cb0797689b326
+  filename: ecommerce/full-prequential.parquet
+  sha256: null
+  preparation: zia-prequential-v1
+  classes:
+  - other_status
+  - returned
+  features:
+  - quantity
+  - unit_price
+  - order_total
+  - shipping_cost
+  - discount
+  - category_code
+  - payment_code
+  - weekday
+  target: order_status == returned; all other states map to other_status
+  order: sort by (order_date, order_id), retain original IDs
+  time_unit: order; source clock order_date converted to epoch milliseconds for sorting
+  transformation: Use order-entry fields, exclude final status. Relative event order within the same day
+    comes from the stable order ID; it gives no finer purchase time. Feature names and selection are fixed
+    by zia-prequential-v1.
+protocol:
+  name: zia-temporal-prequential-v1
+  initial_size: 250000
+  batch_size: 250000
+  label_delay: 1000
+  train_fraction: 0.8
+  clock_note: Label availability is a simulated 1000-event delay; publisher does not provide validated
+    target availability timestamps.
+  split_origin: Initial ordered block and temporal eligibility fixed before evaluation.
+models:
+- name: xgboost
+  params:
+    eta: 0.3
+    max_depth: 6
+    min_child_weight: 1
+    subsample: 1.0
+    colsample_bytree: 1.0
+    scale_pos_weight: 10.0
+  fit_rounds: 100
+  continuation_rounds: 10
+  origin: XGBoost from the cited design; numerical settings are fixed local choices, with eta and rounds
+    carried over from the legacy benchmark
+policies:
+- frozen
+- periodic_refit_recent
+- periodic_refit_history
+- periodic_finetune_recent
+- periodic_finetune_history
+- adwin_finetune
+- ddm_finetune
+- adwin_refit
+- ddm_refit
+- online
+- upf
+- cara
+- cara_cumulative
+- cara_periodic
+- oracle
+policy_settings:
+  period: 2
+  window_batches: 1
+  first_batch: 0
+cost:
+  mode: prospective
+  alpha_max: 1.0
+  operational_alpha: 0.3
+references:
+  calibration_batches: 1
+  history_batches: 16
+  n_points: 512
+  n_queries: 100
+  staleness: absolute
+  kappa_scale: 1.0
+  upf:
+    delta: 0.95
+    samples: 100
+    forecast_batches: 8
+  cara:
+    tau: 0.01
+  cara_cumulative:
+    tau_cum: 0.03
+  cara_periodic:
+    period: 2
+resources:
+  vcpus: 1
+  memory_mib: 2048
+  inference_rows: 65536
+seeds:
+- 42
+- 43
+- 44
+use_mlflow: false
+detectors:
+  adwin:
+    delta: 0.002
+    clock: 32
+    max_buckets: 5
+    min_window_length: 5
+    grace_period: 10
+  ddm:
+    warm_start: 30
+    warning_threshold: 2.0
+    drift_threshold: 3.0

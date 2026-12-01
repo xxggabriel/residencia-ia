@@ -33,6 +33,8 @@ POLICIES = BASE_POLICIES + CACHED_POLICIES
 STAGE_POLICIES = {"base": BASE_POLICIES, "cached": CACHED_POLICIES}
 ACTIVE = {"SUBMITTED", "PENDING", "RUNNABLE", "STARTING", "RUNNING"}
 PROTOCOL = "ordered-stream-batch-prequential-metrics-v2"
+BENCHMARK_RESOURCES = {"VCPU": "1", "MEMORY": "2048"}
+LEGACY_RESOURCES = {"VCPU": "2", "MEMORY": "4096"}
 QUEUE_WAIT_SECONDS = 86_400
 QUEUE_WAIT_REASONS = {
     "MISCONFIGURATION:COMPUTE_ENVIRONMENT_MAX_RESOURCE",
@@ -334,13 +336,9 @@ def preflight(client, bucket, project, release):
     if (
         job.get("status") != "ACTIVE"
         or job.get("platformCapabilities") != ["FARGATE"]
-        or resources
-        != {
-            "VCPU": "2",
-            "MEMORY": "4096",
-        }
+        or resources != BENCHMARK_RESOURCES
     ):
-        raise ValueError("benchmark job definition must request exactly 2 vCPU and 4096 MiB on Fargate")
+        raise ValueError("benchmark job definition must request exactly 1 vCPU and 2048 MiB on Fargate")
     queue = client.call("batch", "describe-job-queues", {"jobQueues": [outputs["JobQueueArn"]]})["jobQueues"][
         0
     ]
@@ -630,7 +628,7 @@ def cached_request(base, caches):
     return request
 
 
-def batch_snapshot(client, queue, campaign_ids):
+def batch_snapshot(client, queue, campaign_ids, expected_resources):
     summaries = []
     for campaign in campaign_ids:
         found = all_items(
@@ -655,8 +653,10 @@ def batch_snapshot(client, queue, campaign_ids):
     for job in details:
         container = job.get("container", {})
         resources = {r["type"]: r["value"] for r in container.get("resourceRequirements", [])}
-        if resources != {"VCPU": "2", "MEMORY": "4096"}:
-            raise ValueError("a submitted suite job does not have the requested 2-vCPU/4-GiB reservation")
+        if resources != expected_resources:
+            raise ValueError(
+                f"a submitted suite job differs from the recorded reservation {expected_resources}"
+            )
         records.append(
             {
                 "job_id": job["jobId"],
@@ -671,13 +671,14 @@ def batch_snapshot(client, queue, campaign_ids):
         )
     active = sum(r["status"] in ACTIVE for r in records)
     running = sum(r["status"] in ("STARTING", "RUNNING") for r in records)
-    if running > 32:
+    reserved_vcpus = running * int(expected_resources["VCPU"])
+    if reserved_vcpus > 64:
         raise ValueError("suite running task count exceeds the 64-vCPU ceiling")
     return {
         "counts": dict(Counter(r["status"] for r in records)),
         "active": active,
         "running_or_starting": running,
-        "reserved_vcpus_running_or_starting": running * 2,
+        "reserved_vcpus_running_or_starting": reserved_vcpus,
         "jobs": records,
     }
 
@@ -735,7 +736,7 @@ def status(client, state, *, advance=False):
                     **start_request(client, request, state["state_machine"]),
                 }
     ids = [r["request"]["campaign_id"] for stages in state["datasets"].values() for r in stages.values()]
-    result["batch"] = batch_snapshot(client, state["queue"], ids)
+    result["batch"] = batch_snapshot(client, state["queue"], ids, state.get("resources", LEGACY_RESOURCES))
     result["verified_units"] = len(verified)
     result["expected_units"] = len(expected)
     result["expected_campaigns"] = len(datasets) * len(STAGE_POLICIES)
@@ -793,6 +794,7 @@ def main(argv=None):
                     "region": args.region,
                     "release": args.release,
                     "queue": runtime["queue"],
+                    "resources": runtime["resources"],
                     "state_machine": runtime["state_machine"],
                     "datasets": {},
                     "verified_finals": {},

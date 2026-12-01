@@ -42,3 +42,6 @@ class RiverDetector:
             raise ValueError("detector expects binary prediction error, not raw features")
         self.inner.update(error)
         return bool(self.inner.drift_detected)
+
+    def reset(self) -> None:
+        self.inner = self.inner.clone()

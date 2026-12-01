@@ -117,6 +117,31 @@ def publish_matrix_source(args):
 
 
 def run_unit(args):
+    from continual_bench.application.cloud.contracts import RunUnit
+    from continual_bench.infrastructure.object_store import get_json, split_uri
+
+    workdir = Path(args.workdir or tempfile.mkdtemp(prefix="cb-run-"))
+    workdir.mkdir(parents=True, exist_ok=True)
+    env = os.environ.copy()
+    if args.local_root or not env.get("S3_ENDPOINT_URL"):
+        store = _store(args)
+        key = split_uri(args.unit_uri)[1] if "://" in args.unit_uri else args.unit_uri
+        manifest = get_json(store, key)
+        if manifest["kind"] == "prequential":
+            from continual_bench.prequential.cloud import execute_unit, run_environment
+
+            unit = RunUnit.model_validate(manifest)
+            if key != unit.unit_key or ("://" in args.unit_uri and args.unit_uri != store.uri(unit.unit_key)):
+                raise ValueError("Prequential unit URI does not match the selected object store")
+            run_environment(unit.contract["release"])
+            try:
+                result = execute_unit(store, unit, workdir, env)
+            except InterruptedError as error:
+                _emit({"status": "interrupted", "reason": str(error)})
+                raise SystemExit(75) from None
+            _emit(result)
+            return
+
     from continual_bench.application.cloud.dependencies import (
         build_aws_runtime,
         build_cli_runtime,
@@ -128,10 +153,6 @@ def run_unit(args):
     os.environ["OMP_NUM_THREADS"] = "2"
     os.environ["OPENBLAS_NUM_THREADS"] = "2"
     os.environ["MKL_NUM_THREADS"] = "2"
-    workdir = Path(args.workdir or tempfile.mkdtemp(prefix="cb-run-"))
-    workdir.mkdir(parents=True, exist_ok=True)
-    env = os.environ.copy()
-
     if args.local_root:
         runtime = build_cli_runtime(args.local_root, env=env)
     elif env.get("S3_ENDPOINT_URL"):
@@ -157,6 +178,71 @@ def run_unit(args):
 
     code = execute(runtime.store, args.unit_uri, workdir, runtime=runtime, emit=emit)
     sys.exit(code)
+
+
+def submit_prequential(args):
+    from continual_bench.prequential.launch import launch_campaign
+
+    _emit(launch_campaign(vars(args)))
+
+
+def status_prequential(args):
+    from continual_bench.prequential.launch import describe_execution
+
+    _emit(describe_execution({"execution_arn": args.execution_arn, "region": args.region}))
+
+
+def prepare_prequential_grid(args):
+    from continual_bench.infrastructure.object_store import sha256_path
+    from continual_bench.prequential.grid_store import prepare_grid
+    from continual_bench.prequential.plan import load_campaign
+    from continual_bench.prequential.sources import open_source
+
+    if not args.local_root and not os.environ.get("BENCH_KMS_KEY_ID"):
+        raise SystemExit("BENCH_KMS_KEY_ID must contain the data bucket KMS key ARN")
+    deployed = os.environ.get("BENCH_GIT_REVISION")
+    if not deployed:
+        result = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True)
+        deployed = result.stdout.strip()
+        tracked_changes = subprocess.run(
+            ["git", "status", "--porcelain", "--untracked-files=no"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        if tracked_changes.stdout.strip():
+            raise ValueError("Prepare the retrospective axis from a clean checkout of the release")
+    if deployed != args.release:
+        raise ValueError("The retrospective axis must be prepared by its benchmark release revision")
+    config = load_campaign(args.config)
+    source = open_source(config, input_path=args.input)
+    _emit(prepare_grid(_store(args), config, source, sha256_path(args.config), deployed))
+
+
+def publish_prequential_source(args):
+    from continual_bench.application.cloud.layout import matrix_source_key
+    from continual_bench.infrastructure.object_store import ObjectExists
+    from continual_bench.prequential.plan import load_campaign
+    from continual_bench.prequential.sources import open_source
+
+    if not args.local_root and not os.environ.get("BENCH_KMS_KEY_ID"):
+        raise SystemExit("BENCH_KMS_KEY_ID must contain the data bucket KMS key ARN")
+    config = load_campaign(args.config)
+    dataset = config["dataset"]
+    if dataset["adapter"] == "synthetic":
+        raise ValueError("Synthetic fixtures require no published source")
+    open_source(config, input_path=args.input)
+    store = _store(args)
+    key = dataset.get("s3_key") or matrix_source_key(dataset["name"], dataset["sha256"])
+    if not key.startswith("datasets/"):
+        raise ValueError("Prequential sources must be under the managed datasets prefix")
+    try:
+        item = store.put_file(key, args.input, if_absent=True, sha256=dataset["sha256"])
+    except ObjectExists:
+        item = store.head(key)
+        if item is None or item.sha256 != dataset["sha256"]:
+            raise
+    _emit({"uri": item.uri, "sha256": item.sha256, "bytes": item.size, "version_id": item.version_id})
 
 
 def selftest(args):
@@ -476,6 +562,34 @@ def configure(parser: argparse.ArgumentParser):
         store=False,
     )
     add("plan", plan_command, lambda c: c.add_argument("--request", required=True), store=False)
+    prequential = add("prequential-submit", submit_prequential, store=False)
+    prequential.add_argument("--bucket", default=os.environ.get("BENCH_BUCKET", ""))
+    prequential.add_argument("--campaign-id", required=True)
+    prequential.add_argument("--release", required=True)
+    prequential.add_argument("--config", required=True)
+    prequential.add_argument("--config-sha256", required=True)
+    prequential.add_argument("--grid-sha256")
+    prequential.add_argument("--resource-profile", choices=["release"], default="release")
+    prequential.add_argument("--dry-run", action="store_true")
+    prequential.add_argument("--use-mlflow", action="store_true")
+    prequential.add_argument("--tracking-uri")
+    prequential.add_argument("--max-fargate-usd", type=float, required=True)
+    prequential.add_argument("--max-task-attempts", type=int, default=5)
+    prequential.add_argument("--max-attempts", type=int, default=1)
+    prequential.add_argument("--max-parallel", type=int, default=2)
+    prequential.add_argument("--run-timeout-seconds", type=int, default=900)
+    prequential.add_argument("--queue-timeout-seconds", type=int, default=900)
+    prequential.add_argument("--resume")
+    prequential_status = add("prequential-status", status_prequential, store=False)
+    prequential_status.add_argument("--execution-arn", required=True)
+    prequential_status.add_argument("--region", default=os.environ.get("AWS_REGION", "us-east-1"))
+    prequential_source = add("prequential-publish-source", publish_prequential_source)
+    prequential_source.add_argument("--config", required=True, type=Path)
+    prequential_source.add_argument("--input", required=True, type=Path)
+    prequential_grid = add("prequential-prepare-grid", prepare_prequential_grid)
+    prequential_grid.add_argument("--config", required=True, type=Path)
+    prequential_grid.add_argument("--release", required=True)
+    prequential_grid.add_argument("--input", type=Path)
     add(
         "refresh-prices",
         refresh_prices,

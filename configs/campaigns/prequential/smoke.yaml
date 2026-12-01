@@ -1,0 +1,84 @@
+name: smoke
+dataset:
+  name: smoke
+  revision: prequential-fixture-v1
+  adapter: synthetic
+  sha256: 3d40746a3048e698bf414dbc16f8ec145e4b6c9af57d788c006584081a145c87
+  generator_seed: 1701
+  rows: 160
+  classes:
+  - 0
+  - 1
+  features:
+  - f0
+  - f1
+  - f2
+  source: continual_bench.prequential.sources synthetic generator
+  license: Repository fixture
+  order: generated row order, with row index as stable ID
+  time_unit: event
+  transformation: Fixed seed; class signal rotates after event 79 to exercise monitor and retrain paths
+  changepoints:
+  - 80
+protocol:
+  name: smoke-prequential-v1
+  initial_size: 30
+  evaluation_end: 143
+  batch_size: 24
+  report_window: 24
+  label_delay: 0
+  train_fraction: 0.8
+  retention_ranges:
+    reserved:
+    - 143
+    - 160
+models:
+- name: xgboost
+  params:
+    max_depth: 2
+    eta: 0.4
+  fit_rounds: 5
+  continuation_rounds: 2
+- name: hoeffding
+  params:
+    grace_period: 10
+    delta: 0.001
+    leaf_prediction: nb
+policies:
+- frozen
+- periodic_refit_recent
+- periodic_refit_history
+- periodic_finetune_recent
+- periodic_finetune_history
+- adwin_finetune
+- ddm_finetune
+- adwin_refit
+- ddm_refit
+- online
+policy_settings:
+  period: 2
+  window_batches: 1
+  first_batch: 0
+cost:
+  mode: prospective
+  alpha_max: 1.0
+resources:
+  vcpus: 1
+  memory_mib: 2048
+  inference_rows: 8192
+seeds:
+- 42
+- 43
+- 44
+use_mlflow: false
+detectors:
+  adwin:
+    delta: 0.002
+    clock: 32
+    max_buckets: 5
+    min_window_length: 5
+    grace_period: 10
+  ddm:
+    warm_start: 30
+    warning_threshold: 2.0
+    drift_threshold: 3.0

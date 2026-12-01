@@ -1,0 +1,119 @@
+name: electricity-upf
+dataset:
+  name: electricity
+  adapter: openml_electricity
+  revision: openml-151-v1
+  source: https://openml.org/data/v1/download/2419/electricity.arff
+  filename: electricity.arff
+  sha256: 2d86fbc74c69a5c04bcde0119bce280dd6d8efa0115987edc75b77ccf024d7f2
+  prepared_sha256: 47ef43120c01ea656e0c648c8b3a9a4e7b38ff801d1d0e61544a58693e46c1e8
+  rows: 45312
+  bytes: 3092013
+  classes:
+  - DOWN
+  - UP
+  distribution:
+    DOWN: 26075
+    UP: 19237
+  features:
+  - period
+  - nswprice
+  - nswdemand
+  - vicprice
+  - vicdemand
+  - transfer
+  target: class
+  license: Public (OpenML catalog label)
+  license_reference: https://www.openml.org/api/v1/json/data/151
+  order: published chronological ARFF rows; zero-based row index is the stable ID
+  time_unit: one published half-hour market interval per event
+  transformation: Published normalization/imputation (fit scope unspecified); drop date/day, with six
+    features matching the scikit-multiflow projection at float32 precision
+  s3_key: datasets/matrix/electricity/2d86fbc74c69a5c04bcde0119bce280dd6d8efa0115987edc75b77ccf024d7f2/source
+protocol:
+  name: upf-prequential-extension-v1
+  initial_size: 14000
+  evaluation_end: 30000
+  batch_size: 2000
+  report_window: 2000
+  label_delay: 0
+  train_fraction: 0.8
+  report_test_suffix: true
+  split_origin: UPF Table 4 specifies seven offline and eight online chronological batches; the first
+    common 15-block window and per-batch 80% eligible training prefix are local choices.
+  clock_note: Label release is simulated at the event. The batch is predicted with its starting state;
+    any promotion takes effect on the following batch.
+  reference: https://arxiv.org/html/2505.14903v1#A1.SS6
+  paper_alpha_max: 1.0
+  paper_trials: 10
+models:
+- name: xgboost
+  params:
+    eta: 0.3
+    max_depth: 6
+    min_child_weight: 1
+    subsample: 1.0
+    colsample_bytree: 1.0
+  fit_rounds: 100
+  continuation_rounds: 10
+  origin: XGBoost from the cited design; numerical settings are fixed local choices, with eta and rounds
+    carried over from the legacy benchmark
+policies:
+- frozen
+- periodic_refit_recent
+- periodic_refit_history
+- periodic_finetune_recent
+- periodic_finetune_history
+- adwin_finetune
+- ddm_finetune
+- adwin_refit
+- ddm_refit
+- online
+- upf
+- cara
+- cara_cumulative
+- cara_periodic
+- oracle
+policy_settings:
+  period: 2
+  window_batches: 1
+  first_batch: 0
+cost:
+  mode: retrospective
+  operational_alpha: 0.3
+  sensitivity_alphas:
+  - 0.1
+  - 0.9
+references:
+  calibration_batches: 7
+  history_batches: 16
+  n_points: 512
+  n_queries: 100
+  staleness: absolute
+  kappa_scale: 1.0
+  upf:
+    delta: 0.95
+    samples: 100
+    forecast_batches: 8
+  kernel_gamma: 20.0
+resources:
+  vcpus: 1
+  memory_mib: 2048
+  inference_rows: 8192
+publication_reference: https://proceedings.mlr.press/v267/regol25a.html
+seeds:
+- 42
+- 43
+- 44
+use_mlflow: false
+detectors:
+  adwin:
+    delta: 0.002
+    clock: 32
+    max_buckets: 5
+    min_window_length: 5
+    grace_period: 10
+  ddm:
+    warm_start: 30
+    warning_threshold: 2.0
+    drift_threshold: 3.0

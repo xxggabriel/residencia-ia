@@ -167,13 +167,24 @@ class S3ObjectStore:
     def get_bytes(self, key) -> bytes:
         return self._get_object(key)["Body"].read()
 
-    def _get_object(self, key):
+    def _get_object(self, key, version_id=None):
         try:
-            return self.client.get_object(Bucket=self.bucket, Key=clean_key(key))
+            return self.client.get_object(
+                Bucket=self.bucket, Key=clean_key(key), **({"VersionId": version_id} if version_id else {})
+            )
         except Exception as error:
             if error_code(error) in {"404", "NoSuchKey", "NotFound"}:
                 raise FileNotFoundError(key) from error
             raise
+
+    def object_digest(self, key, *, version_id=None):
+        """Stream a version's bytes for preflight without retaining the dataset in memory."""
+        response = self._get_object(key, version_id)
+        digest = hashlib.sha256()
+        with response["Body"] as stream:
+            while chunk := stream.read(8 * 1024**2):
+                digest.update(chunk)
+        return digest.hexdigest()
 
     def read_versioned(self, key):
         response = self._get_object(key)
@@ -198,10 +209,15 @@ class S3ObjectStore:
             raise
         return response["ETag"]
 
-    def download(self, key, destination) -> Path:
+    def download(self, key, destination, *, version_id=None) -> Path:
         destination = Path(destination)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        self.client.download_file(self.bucket, clean_key(key), str(destination))
+        self.client.download_file(
+            self.bucket,
+            clean_key(key),
+            str(destination),
+            **({"ExtraArgs": {"VersionId": version_id}} if version_id else {}),
+        )
         return destination
 
     def download_uri(self, uri, destination) -> Path:

@@ -9,6 +9,7 @@ import json
 import sys
 from pathlib import Path
 
+BENCHMARK_PROFILE = {"BenchmarkVcpus": "1", "BenchmarkMemoryMiB": "2048"}
 PINNED = {"GitSha", "RuntimeImage", "MlImage", "ControlCodeKey", "ControlCodeSha256"}
 
 
@@ -25,6 +26,8 @@ def compose(build: dict, overrides: dict | None = None) -> list[dict]:
         if key in PINNED:
             raise SystemExit(f"{key} is pinned by the build and cannot be overridden")
         values[key] = str(value)
+    # Normalize older S3 runtime overrides to the profile required by this deployment.
+    values.update(BENCHMARK_PROFILE)
     return [{"ParameterKey": k, "ParameterValue": v} for k, v in sorted(values.items())]
 
 

@@ -91,6 +91,7 @@ def base_state():
         "bucket": BUCKET,
         "release": SHA,
         "queue": "queue",
+        "resources": dict(suite.BENCHMARK_RESOURCES),
         "state_machine": MACHINE,
         "datasets": {
             dataset: {"base": {"request": base_request(dataset), "executionArn": "arn-" + dataset}}
@@ -395,7 +396,7 @@ class RuntimeClient:
     def __init__(self):
         self.definition = "arn:aws:batch:us-east-1:123456789012:job-definition/benchmark:1"
         self.image = "repo@sha256:" + HASH
-        self.resources = [{"type": "VCPU", "value": "2"}, {"type": "MEMORY", "value": "4096"}]
+        self.resources = [{"type": "VCPU", "value": "1"}, {"type": "MEMORY", "value": "2048"}]
         self.compute_type, self.max_vcpus, self.quota = "FARGATE_SPOT", 64, 64
         self.queue_actions = [
             {"action": "CANCEL", "state": "RUNNABLE", "maxTimeSeconds": 86400, "reason": reason}
@@ -491,7 +492,7 @@ class RuntimeClient:
 )
 def test_preflight_checks_physical_resources_quota_image_and_regional_usage(mutation):
     client = RuntimeClient()
-    assert suite.preflight(client, BUCKET, "project", SHA)["resources"] == {"VCPU": "2", "MEMORY": "4096"}
+    assert suite.preflight(client, BUCKET, "project", SHA)["resources"] == {"VCPU": "1", "MEMORY": "2048"}
     if mutation == "cpu":
         client.resources[0]["value"] = "4"
     elif mutation == "memory":
@@ -659,7 +660,11 @@ def test_start_base_reports_only_the_selected_84_base_and_48_deferred_units(tmp_
     suite.save_json(tmp_path / "deployment.json", deployment)
     monkeypatch.setattr(suite, "AwsCli", lambda _region: None)
     monkeypatch.setattr(suite, "verify_workflow", lambda value: value["workflow"])
-    monkeypatch.setattr(suite, "preflight", lambda *args: {"queue": "queue", "state_machine": MACHINE})
+    monkeypatch.setattr(
+        suite,
+        "preflight",
+        lambda *args: {"queue": "queue", "state_machine": MACHINE, "resources": suite.BENCHMARK_RESOURCES},
+    )
     starts = []
     monkeypatch.setattr(
         suite,

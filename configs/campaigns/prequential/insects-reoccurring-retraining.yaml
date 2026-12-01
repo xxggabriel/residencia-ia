@@ -1,0 +1,167 @@
+name: insects-reoccurring-retraining
+dataset:
+  name: insects_incremental_abrupt_reoccurring_imbalanced
+  adapter: usp_insects_multiclass
+  revision: USP-DS-Repository-Souza-2020
+  source: https://drive.usercontent.google.com/download?id=1M6QfsernUlM0qvqXdbo9bPYAsHCcfuhb&export=download&confirm=t
+  filename: incremental_abrupt_imbalanced.csv
+  sha256: d07e22c0521755f2452d96bb1c7068b26a281be2a627e32f21a4c0c6cfbfd9bc
+  prepared_sha256: 86ae950179261839d526f9029309eb9d4df54b209b75c45be047f121342957c9
+  bytes: 120798571
+  rows: 452044
+  classes:
+  - 2
+  - 3
+  - 4
+  - 5
+  - 11
+  - 12
+  distribution:
+    '2': 125354
+    '3': 83794
+    '4': 29953
+    '5': 13331
+    '11': 64895
+    '12': 134717
+  features:
+  - f1
+  - f2
+  - f3
+  - f4
+  - f5
+  - f6
+  - f7
+  - f8
+  - f9
+  - f10
+  - f11
+  - f12
+  - f13
+  - f14
+  - f15
+  - f16
+  - f17
+  - f18
+  - f19
+  - f20
+  - f21
+  - f22
+  - f23
+  - f24
+  - f25
+  - f26
+  - f27
+  - f28
+  - f29
+  - f30
+  - f31
+  - f32
+  - f33
+  target: last published CSV column
+  license: CC BY 4.0
+  license_reference: https://creativecommons.org/licenses/by/4.0/
+  order: original published CSV rows; zero-based row index is the stable ID
+  time_unit: event (published observation sequence, which does not provide wall-clock event times)
+  transformation: Identity features cast to float32 and six original label values mapped to canonical
+    indices by class order
+  changepoints:
+  - 150683
+  - 301365
+  drift_annotations:
+    source: Souza et al. (2020), Challenges in Benchmarking Stream Learning Algorithms with Real-world
+      Data, Table 2 (p. 37), arXiv:2005.00113
+    convention: 0-based half-open [start, end) intervals
+    semantics: incremental-abrupt-reoccurring concept drift; changepoints mark the 0-based inclusive start
+      indices of abrupt transitions between reoccurring regimes
+    tolerance_events: 1000
+    role: report only
+  s3_key: datasets/matrix/insects_incremental_abrupt_reoccurring_imbalanced/d07e22c0521755f2452d96bb1c7068b26a281be2a627e32f21a4c0c6cfbfd9bc/source
+protocol:
+  batch_size: 10000
+  report_window: 1000
+  evaluation_end: 452044
+  reference: https://arxiv.org/html/2005.00113#S7.SS1
+  name: insects-multiclass-retraining-extension-v1
+  initial_size: 10000
+  label_delay: 3
+  train_fraction: 0.8
+  split_origin: 10,000-event initial prefix and decision batches, simulated three-event label delay, and
+    temporal train eligibility from the local extension.
+models:
+- name: xgboost
+  params:
+    eta: 0.3
+    max_depth: 6
+    min_child_weight: 1
+    subsample: 1.0
+    colsample_bytree: 1.0
+  fit_rounds: 100
+  continuation_rounds: 10
+  origin: XGBoost from the cited design; numerical settings are fixed local choices, with eta and rounds
+    carried over from the legacy benchmark
+- name: rf
+  params:
+    n_estimators: 100
+    max_features: sqrt
+    min_samples_leaf: 1
+  origin: Batch RandomForestClassifier comparison; local choices for the policy extension
+policies:
+- frozen
+- periodic_refit_recent
+- periodic_refit_history
+- periodic_finetune_recent
+- periodic_finetune_history
+- adwin_finetune
+- ddm_finetune
+- adwin_refit
+- ddm_refit
+- online
+- upf
+- cara
+- cara_cumulative
+- cara_periodic
+- oracle
+policy_settings:
+  period: 2
+  window_batches: 1
+  first_batch: 0
+cost:
+  mode: retrospective
+  operational_alpha: 0.3
+references:
+  calibration_batches: 1
+  history_batches: 16
+  n_points: 512
+  n_queries: 100
+  staleness: absolute
+  kappa_scale: 1.0
+  upf:
+    delta: 0.95
+    samples: 100
+    forecast_batches: 8
+  cara:
+    tau: 0.01
+  cara_cumulative:
+    tau_cum: 0.03
+  cara_periodic:
+    period: 2
+resources:
+  vcpus: 1
+  memory_mib: 2048
+  inference_rows: 8192
+seeds:
+- 42
+- 43
+- 44
+use_mlflow: false
+detectors:
+  adwin:
+    delta: 0.002
+    clock: 32
+    max_buckets: 5
+    min_window_length: 5
+    grace_period: 10
+  ddm:
+    warm_start: 30
+    warning_threshold: 2.0
+    drift_threshold: 3.0

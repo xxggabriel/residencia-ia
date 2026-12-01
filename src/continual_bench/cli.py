@@ -388,6 +388,19 @@ def matrix_command(args):
     )
 
 
+def _prequential_options(parser):
+    from .prequential.cli import configure
+
+    configure(parser)
+
+
+@command("prequential", _prequential_options)
+def prequential_command(args):
+    from .prequential.cli import handle
+
+    emit(handle(args))
+
+
 def _aws_options(parser):
     from .orchestration.aws_cli import configure
 
