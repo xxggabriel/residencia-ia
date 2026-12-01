@@ -5,7 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from datetime import datetime, timezone
+from pathlib import PurePosixPath
 
+from continual_bench.application.cloud import layout
 from continual_bench.infrastructure.aws.session import client, error_code
 
 _RUNNING = {"RUNNING"}
@@ -45,18 +48,26 @@ def make_request(params):
     }
 
 
-def launch_campaign(params, *, s3=None, states=None, functions=None):
+def launch_campaign(params, *, started_at=None, s3=None, states=None, functions=None):
     bucket = params["bucket"]
-    request = make_request(params)
-    git_sha = request["release"]
-    campaign_id = request["campaign_id"]
+    git_sha = params["release"]
     if not re.fullmatch(r"[a-f0-9]{40}", git_sha):
         raise ValueError("An immutable 40-character release SHA is required")
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", campaign_id):
-        raise ValueError("Campaign ID must be at most 40 lowercase alphanumeric or hyphen characters")
     resume = params.get("resume") or ""
     if resume and not re.fullmatch(r"[a-zA-Z0-9_-]{1,32}", resume):
         raise ValueError("Resume token must contain at most 32 alphanumeric, underscore or hyphen characters")
+    campaign_id = params.get("campaign_id")
+    if resume and not campaign_id:
+        raise ValueError("Resume requires the original campaign ID")
+    campaign_id = campaign_id or PurePosixPath(params["config"]).stem
+    dated_id = re.fullmatch(layout.PREQUENTIAL_CAMPAIGN_ID, campaign_id)
+    if not dated_id and not re.fullmatch(layout.CAMPAIGN_ID, campaign_id):
+        raise ValueError("Campaign name must be at most 40 lowercase alphanumeric or hyphen characters")
+    if not dated_id and not resume:
+        started_at = started_at or datetime.now(timezone.utc)
+        stamp = started_at.astimezone(timezone.utc).strftime("%Y%m%dt%H%M%S%fz")
+        campaign_id = f"{campaign_id}--{stamp}"
+    request = make_request(params | {"campaign_id": campaign_id})
     if not bucket:
         raise ValueError("A data bucket must be specified")
     s3 = s3 or client("s3")
@@ -90,13 +101,17 @@ def launch_campaign(params, *, s3=None, states=None, functions=None):
         return result
 
     payload = _json({"request": request})
-    name = f"{campaign_id}--{_digest({'request': request, 'workflow': workflow, 'resume': resume})[:20]}"
+    name = campaign_id
+    if resume:
+        resume_digest = _digest({"request": request, "workflow": workflow, "resume": resume})
+        suffix_length = min(20, 80 - len(campaign_id) - len("--"))
+        name = f"{campaign_id}--{resume_digest[:suffix_length]}"
     execution_arn = f"{arn.rsplit(':', 1)[0].replace(':stateMachine:', ':execution:')}:{name}"
     ref = {
         "execution_arn": execution_arn,
         "region": release["region"],
         "campaign_id": campaign_id,
-        "plan_uri": f"s3://{bucket}/campaigns/{campaign_id}/plan.json",
+        "plan_uri": f"s3://{bucket}/{layout.plan_key(campaign_id)}",
         "resume": resume or None,
     }
     try:

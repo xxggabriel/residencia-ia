@@ -138,7 +138,7 @@ As figuras de cenário único não têm as bandas de confiança dos artigos (10 
 
 ```bash
 python -m continual_bench.evaluation.zia <root> social smoke upf out/social-upf
-make aws-campaign-full-cost-aware   # cara, cara_cumulative, cara_periodic, upf e oracle em Social
+make aws-campaign REQUEST=infra/examples/campaign-social-full-cost-aware.json
 ```
 
 Configuração opcional (ausente por padrão) em `tracking.retraining`: `offline_blocks`, `mc_samples`, `delta`, `n_alphas`, `seed`, `comparison_rules`.

@@ -11,7 +11,9 @@ from continual_bench.config import Strict
 from continual_bench.core.policies import ZiaPolicy
 from continual_bench.datasets.zia import DATASETS, FORMAT, SCOPES
 
-CAMPAIGN_ID = r"^[a-z0-9][a-z0-9-]{0,39}$"
+from .layout import CAMPAIGN_ID, PREQUENTIAL_CAMPAIGN_ID
+
+_CLOUD_CAMPAIGN_ID = rf"(?:{CAMPAIGN_ID}|{PREQUENTIAL_CAMPAIGN_ID})"
 GIT_SHA = r"^[0-9a-f]{40}$"
 DIGEST = r"^sha256:[0-9a-f]{64}$"
 ZIA_POLICIES = ("frozen", "drift", "incremental", "periodic")
@@ -261,7 +263,7 @@ class PrequentialWorkload(Strict):
 
 
 class CampaignRequest(Strict):
-    campaign_id: str = Field(pattern=CAMPAIGN_ID)
+    campaign_id: str = Field(pattern=_CLOUD_CAMPAIGN_ID)
     dataset: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]*$")
     scope: Literal["smoke", "full"] | None = None
     snapshot: SnapshotRef | None = None
@@ -293,6 +295,8 @@ class CampaignRequest(Strict):
 
     @model_validator(mode="after")
     def consistent(self):
+        if self.matrix.kind != "prequential" and not re.fullmatch(CAMPAIGN_ID, self.campaign_id):
+            raise ValueError("campaign_id must be at most 40 characters outside prequential campaigns")
         if any(
             not re.fullmatch(r"[a-z][a-z0-9_]*", dataset) or not re.fullmatch(r"[0-9a-f]{64}", sha)
             for dataset, sha in self.source_digests.items()
@@ -322,7 +326,7 @@ class RunUnit(Strict):
     """One independent logical execution with one final manifest."""
 
     run_id: str = Field(pattern=r"^[0-9a-f]{20}$")
-    campaign_id: str = Field(pattern=CAMPAIGN_ID)
+    campaign_id: str = Field(pattern=_CLOUD_CAMPAIGN_ID)
     kind: Literal["zia", "matrix_case", "prequential"]
     params: dict
     contract: dict
@@ -330,6 +334,12 @@ class RunUnit(Strict):
     job_name: str = Field(pattern=r"^[A-Za-z0-9_-]{1,128}$")
     unit_key: str
     labels: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_campaign_id(self):
+        if self.kind != "prequential" and not re.fullmatch(CAMPAIGN_ID, self.campaign_id):
+            raise ValueError("campaign_id must be at most 40 characters outside prequential campaigns")
+        return self
 
 
 def run_identity(campaign_id: str, contract: dict) -> tuple[str, str]:

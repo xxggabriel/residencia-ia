@@ -6,6 +6,8 @@ Every key is derived here so producers, verifiers, IAM prefixes and Athena locat
 DATASETS = "datasets"
 RELEASES = "releases"
 CAMPAIGNS = "campaigns"
+CAMPAIGN_ID = r"^[a-z0-9][a-z0-9-]{0,39}$"
+PREQUENTIAL_CAMPAIGN_ID = r"^[a-z0-9][a-z0-9-]{0,39}--[0-9]{8}t[0-9]{12}z$"
 ANALYTICS = "analytics"
 ANALYTICS_TABLES = ("runs", "metrics", "windows", "model_versions", "attempts", "campaigns", "cost_estimates")
 

@@ -14,7 +14,7 @@ class PrequentialBenchmarkOperator(BaseOperator):
     def execute(self, context):
         from continual_bench.prequential.launch import launch_campaign
 
-        result = launch_campaign(context["params"])
+        result = launch_campaign(context["params"], started_at=context["dag_run"].start_date)
         if result.get("dry_run"):
             # Return references and counts to Airflow, keeping the full plan out of its metadata DB.
             plan = result["plan"]
@@ -52,7 +52,7 @@ class PrequentialBenchmarkOperator(BaseOperator):
     max_active_runs=1,
     tags=["benchmark", "prequential", "aws"],
     params={
-        "campaign_id": Param("prequential-smoke", type="string"),
+        "campaign_id": Param("", type="string"),
         "bucket": Param("", type="string"),
         "config": Param("configs/campaigns/prequential/smoke.yaml", type="string"),
         "config_sha256": Param("", type="string"),
