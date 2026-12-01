@@ -1,0 +1,164 @@
+name: insects-reoccurring-streaming
+dataset:
+  name: insects_incremental_abrupt_reoccurring_imbalanced
+  adapter: usp_insects_multiclass
+  revision: USP-DS-Repository-Souza-2020
+  source: https://drive.usercontent.google.com/download?id=1M6QfsernUlM0qvqXdbo9bPYAsHCcfuhb&export=download&confirm=t
+  filename: incremental_abrupt_imbalanced.csv
+  sha256: d07e22c0521755f2452d96bb1c7068b26a281be2a627e32f21a4c0c6cfbfd9bc
+  prepared_sha256: 86ae950179261839d526f9029309eb9d4df54b209b75c45be047f121342957c9
+  bytes: 120798571
+  rows: 452044
+  classes:
+  - 2
+  - 3
+  - 4
+  - 5
+  - 11
+  - 12
+  distribution:
+    '2': 125354
+    '3': 83794
+    '4': 29953
+    '5': 13331
+    '11': 64895
+    '12': 134717
+  features:
+  - f1
+  - f2
+  - f3
+  - f4
+  - f5
+  - f6
+  - f7
+  - f8
+  - f9
+  - f10
+  - f11
+  - f12
+  - f13
+  - f14
+  - f15
+  - f16
+  - f17
+  - f18
+  - f19
+  - f20
+  - f21
+  - f22
+  - f23
+  - f24
+  - f25
+  - f26
+  - f27
+  - f28
+  - f29
+  - f30
+  - f31
+  - f32
+  - f33
+  target: last published CSV column
+  license: CC BY 4.0
+  license_reference: https://creativecommons.org/licenses/by/4.0/
+  order: original published CSV rows; zero-based row index is the stable ID
+  time_unit: event (published observation sequence, which does not provide wall-clock event times)
+  transformation: Identity features cast to float32 and six original label values mapped to canonical
+    indices by class order
+  changepoints:
+  - 150683
+  - 301365
+  drift_annotations:
+    source: Souza et al. (2020), Challenges in Benchmarking Stream Learning Algorithms with Real-world
+      Data, Table 2 (p. 37), arXiv:2005.00113
+    convention: 0-based half-open [start, end) intervals
+    semantics: incremental-abrupt-reoccurring concept drift; changepoints mark the 0-based inclusive start
+      indices of abrupt transitions between reoccurring regimes
+    tolerance_events: 1000
+    role: report only
+  s3_key: datasets/matrix/insects_incremental_abrupt_reoccurring_imbalanced/d07e22c0521755f2452d96bb1c7068b26a281be2a627e32f21a4c0c6cfbfd9bc/source
+protocol:
+  batch_size: 10000
+  report_window: 1000
+  evaluation_end: 452044
+  reference: https://arxiv.org/html/2005.00113#S7.SS1
+  name: souza2020-river-adaptation-v1
+  initial_size: 1
+  label_delay: 0
+  train_fraction: 1.0
+  decision_clock: event
+  report_stride: 100
+  split_origin: First observation initializes the model (local causal prefix); remaining full stream is
+    scored test-then-train.
+  window_origin: Souza et al. §7.1 uses a 1000-observation sliding accuracy window; 10000 events between
+    version snapshots is a local replay extension.
+models:
+- name: no_change
+  params: {}
+  origin: 'Souza et al. §7.1: preceding released label'
+- name: majority
+  params:
+    window_size: 1000
+  origin: 'Souza et al. §7.1: recent majority'
+- name: naive_bayes
+  params: {}
+  origin: River GaussianNB adaptation to MOA incremental NaiveBayes for continuous features
+- name: hoeffding
+  params: &id001
+    grace_period: 200
+    split_criterion: info_gain
+    delta: 1.0e-07
+    tau: 0.05
+    leaf_prediction: nb
+    nb_threshold: 0
+  origin: VFDT with Naive Bayes leaves, using contemporary MOA default split parameters mapped to River
+- name: leveraging_bagging
+  params:
+    n_models: 10
+    w: 6.0
+    adwin_delta: 0.002
+    bagging_method: bag
+    tree: *id001
+  origin: 10 VFDT estimators per Souza et al. with MOA reference weight and internal ADWIN mapped to River
+- name: arf
+  params:
+    n_models: 100
+    max_features: 20
+    lambda_value: 6
+    grace_period: 50
+    delta: 0.01
+    tau: 0.05
+    leaf_prediction: nba
+    nb_threshold: 0
+  origin: Reference MOA 2020.06 defaults (100 trees, 60% of 33 features, internal ADWIN 0.001 drift/0.01
+    warning) mapped to River; article does not specify the ARF configuration
+policies:
+- frozen
+- online
+policy_settings:
+  period: 2
+  window_batches: 1
+  first_batch: 0
+cost:
+  mode: prospective
+  alpha_max: 0.0
+resources:
+  vcpus: 2
+  memory_mib: 4096
+  inference_rows: 8192
+model_reference: https://github.com/Waikato/moa/tree/b99a9b38215ff4752a1f65127b117b2b7c34968a
+seeds:
+- 42
+- 43
+- 44
+use_mlflow: false
+detectors:
+  adwin:
+    delta: 0.002
+    clock: 32
+    max_buckets: 5
+    min_window_length: 5
+    grace_period: 10
+  ddm:
+    warm_start: 30
+    warning_threshold: 2.0
+    drift_threshold: 3.0

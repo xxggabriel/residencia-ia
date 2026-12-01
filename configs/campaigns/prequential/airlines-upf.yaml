@@ -1,0 +1,116 @@
+name: airlines-upf
+dataset:
+  name: airlines
+  adapter: scikit_multiflow_airlines
+  revision: f1eb9f068c3450233721c3beac6fb0e880e9e7d7
+  source: https://raw.githubusercontent.com/scikit-multiflow/streaming-datasets/f1eb9f068c3450233721c3beac6fb0e880e9e7d7/airlines.csv
+  filename: airlines.csv
+  sha256: 0bbf1719c7a5c82a1144723c0bdb6d7f563118057e5f979a3c34f824fb40b980
+  prepared_sha256: d6d995cb7f3205c01ca0a5ce6cc0ff7b60287416d24d811a45f46fa45d639162
+  rows: 539383
+  bytes: 14210070
+  classes:
+  - 0
+  - 1
+  distribution:
+    '0': 299119
+    '1': 240264
+  features:
+  - Airline
+  - Flight
+  - AirportFrom
+  - AirportTo
+  - DayOfWeek
+  - Time
+  - Length
+  target: Delay
+  license: The scikit-multiflow snapshot does not declare separate dataset terms; the related OpenML 1169
+    catalog says Public.
+  license_reference: https://github.com/scikit-multiflow/streaming-datasets/blob/f1eb9f068c3450233721c3beac6fb0e880e9e7d7/README.md
+  order: published chronological CSV rows; zero-based row index is the stable ID
+  time_unit: event (published flight order; calendar date is absent)
+  transformation: Published scikit-multiflow numeric codes unchanged; numeric columns cast to float32
+  s3_key: datasets/matrix/airlines/0bbf1719c7a5c82a1144723c0bdb6d7f563118057e5f979a3c34f824fb40b980/source
+protocol:
+  name: upf-prequential-extension-v1
+  initial_size: 21000
+  evaluation_end: 45000
+  batch_size: 3000
+  report_window: 3000
+  label_delay: 0
+  train_fraction: 0.8
+  report_test_suffix: true
+  split_origin: UPF Table 4 specifies seven offline and eight online chronological batches; the first
+    common 15-block window and per-batch 80% eligible training prefix are local choices.
+  clock_note: Label release is simulated at the event. The batch is predicted with its starting state;
+    any promotion takes effect on the following batch.
+  reference: https://arxiv.org/html/2505.14903v1#A1.SS6
+  paper_alpha_max: 0.7
+  paper_trials: 10
+models:
+- name: xgboost
+  params:
+    eta: 0.3
+    max_depth: 6
+    min_child_weight: 1
+    subsample: 1.0
+    colsample_bytree: 1.0
+  fit_rounds: 100
+  continuation_rounds: 10
+  origin: XGBoost from the cited design; numerical settings are fixed local choices, with eta and rounds
+    carried over from the legacy benchmark
+policies:
+- frozen
+- periodic_refit_recent
+- periodic_refit_history
+- periodic_finetune_recent
+- periodic_finetune_history
+- adwin_finetune
+- ddm_finetune
+- adwin_refit
+- ddm_refit
+- online
+- upf
+- cara
+- cara_cumulative
+- cara_periodic
+- oracle
+policy_settings:
+  period: 2
+  window_batches: 1
+  first_batch: 0
+cost:
+  mode: retrospective
+  operational_alpha: 0.3
+references:
+  calibration_batches: 7
+  history_batches: 16
+  n_points: 512
+  n_queries: 100
+  staleness: absolute
+  kappa_scale: 1.0
+  upf:
+    delta: 0.95
+    samples: 100
+    forecast_batches: 8
+resources:
+  vcpus: 2
+  memory_mib: 4096
+  inference_rows: 8192
+publication_reference: https://proceedings.mlr.press/v267/regol25a.html
+seeds:
+- 42
+- 43
+- 44
+use_mlflow: false
+detectors:
+  adwin:
+    delta: 0.002
+    clock: 32
+    max_buckets: 5
+    min_window_length: 5
+    grace_period: 10
+  ddm:
+    warm_start: 30
+    warning_threshold: 2.0
+    drift_threshold: 3.0

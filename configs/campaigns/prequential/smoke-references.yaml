@@ -1,0 +1,98 @@
+# Local fixture for the shared retrospective alpha axis and separate reserved probes.
+# The fixed price is a prospective display target. The sweep runs at all axis points.
+name: smoke-references
+dataset:
+  name: smoke-references
+  revision: prequential-fixture-v1
+  adapter: synthetic
+  sha256: 3d40746a3048e698bf414dbc16f8ec145e4b6c9af57d788c006584081a145c87
+  generator_seed: 1701
+  rows: 160
+  classes:
+  - 0
+  - 1
+  features:
+  - f0
+  - f1
+  - f2
+  source: continual_bench.prequential.sources synthetic generator
+  license: Repository fixture
+  order: generated row order, with row index as stable ID
+  time_unit: event
+  transformation: Fixed seed; class signal rotates after event 79 to exercise monitor
+    and retrain paths
+  changepoints:
+  - 80
+protocol:
+  name: smoke-prequential-v1
+  initial_size: 30
+  evaluation_end: 143
+  batch_size: 24
+  report_window: 24
+  label_delay: 3
+  train_fraction: 0.8
+  retention_ranges:
+    first_probe:
+    - 143
+    - 150
+    second_probe:
+    - 150
+    - 160
+  continual_task_probes:
+    first_probe: 0
+    second_probe: 3
+  continual_initial_baseline: uniform_canonical_argmax
+  continual_joint_baseline: true
+models:
+- name: xgboost
+  params:
+    max_depth: 2
+    eta: 0.4
+  fit_rounds: 5
+  continuation_rounds: 2
+policies:
+- frozen
+- upf
+- cara
+- cara_cumulative
+- cara_periodic
+- oracle
+policy_settings:
+  period: 2
+  window_batches: 1
+  first_batch: 0
+cost:
+  mode: retrospective
+  operational_alpha: 0.2
+  fine_tune_weight: 0.25
+resources:
+  vcpus: 2
+  memory_mib: 4096
+  inference_rows: 8192
+seeds:
+- 42
+- 43
+- 44
+use_mlflow: false
+detectors:
+  adwin:
+    delta: 0.002
+    clock: 32
+    max_buckets: 5
+    min_window_length: 5
+    grace_period: 10
+  ddm:
+    warm_start: 30
+    warning_threshold: 2.0
+    drift_threshold: 3.0
+references:
+  calibration_batches: 3
+  history_batches: 8
+  n_points: 24
+  n_queries: 12
+  staleness: absolute
+  kappa_scale: 1.0
+  upf:
+    delta: 0.95
+    samples: 12
+    forecast_batches: 3

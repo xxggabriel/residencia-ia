@@ -422,6 +422,19 @@ def insects_pilot_command(args):
     emit(run_pilot(args.config, args.output_dir, dry_run=args.dry_run))
 
 
+def _prequential_options(parser):
+    from .prequential.cli import configure
+
+    configure(parser)
+
+
+@command("prequential", _prequential_options)
+def prequential_command(args):
+    from .prequential.cli import handle
+
+    emit(handle(args))
+
+
 def _aws_options(parser):
     from .orchestration.aws_cli import configure
 

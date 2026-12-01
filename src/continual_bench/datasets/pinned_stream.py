@@ -40,7 +40,9 @@ DATASETS = {
 }
 SCOPES = ("smoke", "full")
 SMOKE_ROWS = 10_000
+SOCIAL_NODE_COUNT = 3_000_000
 FORMAT = "zia-temporal-v1"
+PREQUENTIAL_FORMAT = "zia-prequential-v1"
 
 # Nominal inputs to the tree models have fixed hashed integer encodings.
 FRAUD = """
@@ -75,51 +77,57 @@ def sha256_file(path):
         return hashlib.file_digest(file, "sha256").hexdigest()
 
 
-def input_paths(root, dataset, scope):
+def input_paths(root, dataset, scope, *, preserve_ids=False):
     folder = Path(root) / dataset
+    if preserve_ids:
+        scope = f"{scope}-prequential"
     return folder / f"{scope}.parquet", folder / f"{scope}.json"
 
 
-def load_manifest(root, dataset, scope):
+def load_manifest(root, dataset, scope, *, preserve_ids=False):
     from pyarrow.parquet import ParquetFile
 
-    path, manifest_path = input_paths(root, dataset, scope)
+    path, manifest_path = input_paths(root, dataset, scope, preserve_ids=preserve_ids)
     manifest = json.loads(manifest_path.read_text())
     spec = DATASETS[dataset]
     expected_rows = SMOKE_ROWS if scope == "smoke" else spec["rows"]
     with ParquetFile(path) as source:
         names = source.schema_arrow.names
         if (
-            manifest["format"] != FORMAT
+            manifest["format"] != (PREQUENTIAL_FORMAT if preserve_ids else FORMAT)
             or manifest["dataset"] != dataset
             or manifest["scope"] != scope
             or manifest["source"] != spec
             or manifest["rows"] != expected_rows
             or source.metadata.num_rows != expected_rows
             or manifest["bytes"] != path.stat().st_size
-            or names != ["event_time", "label", *manifest["features"]]
+            or names
+            != ["event_time", *(["event_id"] if preserve_ids else []), "label", *manifest["features"]]
+            or (preserve_ids and sha256_file(path) != manifest["sha256"])
         ):
             raise ValueError(f"prepared input contract mismatch: {path}")
     return path, manifest
 
 
-def social_features(source, nodes_path, destination):
+def social_features(source, nodes_path, destination, *, preserve_ids=False):
     """Join static attributes in memory and expose degree only through the previous date."""
     import numpy as np
     import pyarrow as pa
     import pyarrow.compute as pc
     import pyarrow.parquet as pq
 
-    node_ids = np.full(3_000_001, -1, dtype=np.int8)
+    node_ids = np.full(SOCIAL_NODE_COUNT + 1, -1, dtype=np.int8)
     joined = np.zeros(len(node_ids), dtype=np.int32)
     with pq.ParquetFile(nodes_path) as nodes:
-        if nodes.metadata.num_rows != 3_000_000:
+        if nodes.metadata.num_rows != SOCIAL_NODE_COUNT:
             raise ValueError("unexpected social node count")
         for batch in nodes.iter_batches(columns=["user_id", "region_id", "join_date"], use_threads=False):
             ids = pc.cast(pc.utf8_slice_codeunits(batch[0], 1), pa.int32()).to_numpy()
+            if np.any(ids < 0) or np.any(ids > SOCIAL_NODE_COUNT):
+                raise ValueError("invalid social node ID")
             node_ids[ids] = batch[1].to_numpy()
             joined[ids] = pc.cast(batch[2], pa.int32()).to_numpy()
-    if np.count_nonzero(node_ids >= 0) != 3_000_000:
+    if np.count_nonzero(node_ids >= 0) != SOCIAL_NODE_COUNT:
         raise ValueError("duplicate or missing social node attributes")
     incoming = np.zeros(len(node_ids), dtype=np.int32)
     outgoing = np.zeros_like(incoming)
@@ -135,11 +143,18 @@ def social_features(source, nodes_path, destination):
         "target_out",
     ]
     schema = pa.schema(
-        [("event_time", pa.int64()), ("label", pa.uint8()), *((name, pa.float32()) for name in features)]
+        [
+            ("event_time", pa.int64()),
+            *([("event_id", pa.string())] if preserve_ids else []),
+            ("label", pa.uint8()),
+            *((name, pa.float32()) for name in features),
+        ]
     )
     with pq.ParquetFile(source) as edges, pq.ParquetWriter(destination, schema, compression="zstd") as writer:
         for batch in edges.iter_batches(batch_size=65_536, use_threads=False):
-            times, labels, src, dst = (column.to_numpy() for column in batch.columns)
+            times, labels, src, dst = (
+                batch.column(name).to_numpy() for name in ("event_time", "label", "src", "dst")
+            )
             days = times // 86_400_000
             boundaries = np.r_[0, np.flatnonzero(np.diff(days)) + 1, len(days)]
             values = np.empty((len(days), len(features)), dtype=np.float32)
@@ -156,6 +171,8 @@ def social_features(source, nodes_path, destination):
                 if (
                     np.any(a < 0)
                     or np.any(b < 0)
+                    or np.any(a > SOCIAL_NODE_COUNT)
+                    or np.any(b > SOCIAL_NODE_COUNT)
                     or np.any(node_ids[a] < 0)
                     or np.any(node_ids[b] < 0)
                     or np.any(joined[a] > day)
@@ -173,6 +190,7 @@ def social_features(source, nodes_path, destination):
                 pa.RecordBatch.from_arrays(
                     [
                         pa.array(times),
+                        *([batch.column("event_id").cast(pa.string())] if preserve_ids else []),
                         pa.array(labels),
                         *(pa.array(values[:, i]) for i in range(len(features))),
                     ],
@@ -181,15 +199,18 @@ def social_features(source, nodes_path, destination):
             )
 
 
-def prepare(root, dataset, scope):
+def prepare(root, dataset, scope, *, preserve_ids=False):
     import duckdb
+    import numpy as np
     from pyarrow.parquet import ParquetFile
 
     root = Path(root).resolve()
     spec = DATASETS[dataset]
-    path, manifest_path = input_paths(root, dataset, scope)
+    if scope not in SCOPES:
+        raise ValueError(f"unsupported scope: {scope}")
+    path, manifest_path = input_paths(root, dataset, scope, preserve_ids=preserve_ids)
     if manifest_path.exists():
-        return load_manifest(root, dataset, scope)[1]
+        return load_manifest(root, dataset, scope, preserve_ids=preserve_ids)[1]
     raw = root / "raw" / spec["file"]
     expected_rows = SMOKE_ROWS if scope == "smoke" else spec["rows"]
     nodes = root / "raw" / spec["nodes"] if "nodes" in spec else None
@@ -204,28 +225,48 @@ def prepare(root, dataset, scope):
         output = temp / "prepared.parquet"
         sorted_path = temp / "edges.parquet" if nodes else output
         projection = {"fraud": FRAUD, "social": SOCIAL, "ecommerce": ECOMMERCE}[dataset]
+        if preserve_ids and dataset == "fraud":
+            # The raw card supplies this field without an event-time lineage guarantee.
+            projection = projection.replace("prev_transaction_amt,", "")
         limit = f"LIMIT {SMOKE_ROWS}" if scope == "smoke" else ""
         with duckdb.connect(
             config={"threads": 1, "memory_limit": "768MB", "temp_directory": str(temp / "spill")}
         ) as con:
             con.from_parquet(str(raw)).create_view("source_rows")
+            if preserve_ids:
+                select = f"""
+                    SELECT event_time,event_id,* EXCLUDE (event_time,event_id)
+                    FROM (SELECT {projection} FROM source_rows)
+                    ORDER BY event_time,event_id {limit}
+                """
+            else:
+                select = f"""
+                    SELECT * EXCLUDE (event_id) FROM
+                    (SELECT {projection} FROM (SELECT * FROM source_rows {limit}))
+                    ORDER BY event_time,event_id
+                """
             con.execute(
-                f"""
-                COPY (SELECT * EXCLUDE (event_id) FROM
-                      (SELECT {projection} FROM (SELECT * FROM source_rows {limit}))
-                      ORDER BY event_time, event_id)
-                TO ? (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE 65536)
-            """,
+                f"COPY ({select}) TO ? (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE 65536)",
                 [str(sorted_path)],
             )
         if nodes:
-            social_features(sorted_path, nodes, output)
+            social_features(sorted_path, nodes, output, preserve_ids=preserve_ids)
         with ParquetFile(output) as parquet:
             if parquet.metadata.num_rows != expected_rows:
                 raise ValueError("prepared dataset row count differs from the input")
-            features = parquet.schema_arrow.names[2:]
+            features = parquet.schema_arrow.names[3 if preserve_ids else 2 :]
+            if preserve_ids:
+                distribution = np.zeros(len(spec["classes"]), dtype=np.int64)
+                for batch in parquet.iter_batches(columns=["label"], use_threads=False):
+                    labels = batch.column(0)
+                    if labels.null_count:
+                        raise ValueError("null or unknown label in Zia preparation")
+                    counts = np.bincount(labels.to_numpy(), minlength=len(distribution))
+                    if len(counts) != len(distribution):
+                        raise ValueError("Zia label is outside its pinned class vocabulary")
+                    distribution += counts
         manifest = {
-            "format": FORMAT,
+            "format": PREQUENTIAL_FORMAT if preserve_ids else FORMAT,
             "dataset": dataset,
             "scope": scope,
             "source": spec,
@@ -235,6 +276,12 @@ def prepare(root, dataset, scope):
             "sha256": sha256_file(output),
             "bytes": output.stat().st_size,
         }
+        if preserve_ids:
+            manifest.update(
+                order=["event_time", "event_id"],
+                feature_projection=projection,
+                distribution=dict(zip(spec["classes"], distribution.tolist(), strict=True)),
+            )
         output.replace(path)
         atomic_write(manifest_path, json.dumps(manifest, indent=2).encode())
     return manifest

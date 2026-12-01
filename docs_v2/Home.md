@@ -22,6 +22,7 @@ Esta Wiki descreve o estado atual do código na branch `main`. Quando uma inform
 
 ## Avaliação e resultados
 
+- [Benchmarks prequential de drift e retreinamento](Benchmarks-Prequential).
 - [Metodologia experimental](Metodologia-Experimental): protocolos, disponibilidade de rótulos, calibração, coortes e comparabilidade.
 - [Métricas](Metricas): o que cada família de métricas mede, unidade, direção desejável e limitações.
 - [Custos e recursos](Custos-e-Recursos): escopos de custo, estimativas e medições de recursos computacionais.
