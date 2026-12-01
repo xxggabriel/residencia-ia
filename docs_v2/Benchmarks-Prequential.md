@@ -3,6 +3,7 @@
 O executor mede o efeito da política de atualização em uma trajetória cronológica de classificação. A unidade científica usa um dataset e revisão, um recorte fixo, um estimador, uma política e uma das seeds 42, 43 e 44. Compare políticas com o mesmo estimador, seed e coorte. Comparações que trocam o estimador descrevem sistemas. Estimadores determinísticos ainda têm três execuções lógicas. O relatório conta assinaturas distintas das predições e decisões e apresenta diferenças pareadas e desvio padrão amostral.
 
 - [Fontes, parâmetros dos artigos e extensão de datasets](Benchmarks-Prequential-Fontes.md)
+- [Hiperparâmetros dos seis perfis](perfis-prequential/README.md)
 - [Execução local, AWS e validações](Execucao-Benchmarks-Prequential.md)
 - [Artefatos, consultas e relatório](Benchmarks-Prequential-Artefatos.md)
 
