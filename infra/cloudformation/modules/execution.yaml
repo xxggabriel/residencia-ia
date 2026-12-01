@@ -221,6 +221,12 @@ Resources:
 
   BenchmarkJobRole:
     Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Let private Batch workers verify campaign inputs and publish run evidence.
+        must:
+          - Keep worker S3 access scoped to the data bucket and its gateway endpoint.
+          - Keep the operational campaign plan and Oracle surfaces read-only for workers.
     Properties:
       RoleName: !Sub "${Project}-benchmark-job"
       Path: !Sub "/${Project}/"
@@ -253,6 +259,10 @@ Resources:
                   - !Sub "${DataBucketArn}/datasets/stream-sources/insects_abrupt_imbalanced/full/*/prepared.parquet"
                   - !Sub "${DataBucketArn}/datasets/stream-sources/insects_incremental_abrupt_reoccurring_imbalanced/full/*/manifest.json"
                   - !Sub "${DataBucketArn}/datasets/stream-sources/insects_incremental_abrupt_reoccurring_imbalanced/full/*/prepared.parquet"
+                  # Operational and scientific plans share the plan.json suffix.
+                  - !Sub "${DataBucketArn}/campaigns/*/plan.json"
+                  - !Sub "${DataBucketArn}/campaigns/prequential-grid/*/oracle-surfaces/*.json"
+                  - !Sub "${DataBucketArn}/campaigns/*/prequential-v1/models/*.bin"
                   - !Sub "${DataBucketArn}/campaigns/*/units/*"
                   - !Sub "${DataBucketArn}/campaigns/*/cancelled.json"
                   - !Sub "${DataBucketArn}/campaigns/*/runs/*"
@@ -273,6 +283,14 @@ Resources:
                   - !Sub "${DataBucketArn}/analytics/windows/*"
                   - !Sub "${DataBucketArn}/analytics/model_versions/*"
                   - !Sub "${DataBucketArn}/mlflow/*"
+                Condition: {StringEquals: {aws:SourceVpce: !Ref S3GatewayEndpointId}}
+              - Sid: PublishPrequentialPlanAndModels
+                # Run prefixes above already cover the prequential attempts and their receipts.
+                Effect: Allow
+                Action: s3:PutObject
+                Resource:
+                  - !Sub "${DataBucketArn}/campaigns/*/prequential-v1/plan.json"
+                  - !Sub "${DataBucketArn}/campaigns/*/prequential-v1/models/*.bin"
                 Condition: {StringEquals: {aws:SourceVpce: !Ref S3GatewayEndpointId}}
               - Sid: ListForAccurateNotFound
                 # Without ListBucket, HeadObject on an absent key answers 403 instead of 404, and
