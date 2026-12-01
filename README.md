@@ -235,8 +235,14 @@ Smoke local com fixtures:
 uv run continual-bench aws local-smoke
 ```
 
-Os alvos do `Makefile` cobrem validação, imagens, bootstrap, campanhas (`aws-campaign-*`), datasets
-(`aws-dataset-*`), UIs (`aws-mlflow-ui`, `aws-studio-ui`), cancelamento e `aws-teardown`. Veja
+Use `make prequential-list` para descobrir os perfis e `make prequential-plan PROFILE=smoke` para
+inspecionar um plano local. Na AWS, `make aws-prequential-plan` valida o pedido e
+`make aws-prequential-submit` inicia a campanha com um ID datado. Veja os parâmetros no
+[guia de execução prequential](docs_v2/Execucao-Benchmarks-Prequential.md#aws).
+
+Para pedidos JSON, use `make aws-campaign REQUEST=<arquivo.json>` ou
+`make aws-dataset REQUEST=<arquivo.json>`. O Makefile também cobre validação, imagens, bootstrap,
+UIs (`aws-mlflow-ui`, `aws-studio-ui`), cancelamento e teardown. Veja
 [docs/aws/README.md](docs/aws/README.md), [custos](docs/aws/costs.md) e
 [contabilidade de custos](docs/cost-accounting.md).
 

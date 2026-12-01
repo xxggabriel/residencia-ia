@@ -6,18 +6,21 @@ Os comandos usam as dependências do lock do repositório. `plan` expande perfis
 
 ```bash
 uv sync --frozen --extra datasets --extra large-datasets --extra services --extra dev
-CFG=configs/campaigns/prequential/smoke-multiclass.yaml
-uv run --frozen continual-bench prequential plan "$CFG"
-uv run --frozen continual-bench prequential preflight "$CFG"
+make prequential-list
+make prequential-plan PROFILE=smoke-multiclass
+uv run --frozen continual-bench prequential preflight configs/campaigns/prequential/smoke-multiclass.yaml
 MLFLOW_TRACKING_URI=http://127.0.0.1:1 \
-  uv run --frozen continual-bench prequential run "$CFG" --state state/prequential-smoke
+  make prequential-run PROFILE=smoke-multiclass
 ```
+
+O padrão é `PROFILE=smoke`. Para uma fonte local, passe `SOURCE=/caminho/arquivo`
+ao alvo `prequential-run`. Use `STATE` para escolher o diretório de estado.
 
 O comando retorna `final_uri`. Use essa referência para regenerar os CSVs e as figuras.
 
 ```bash
 uv run --frozen continual-bench prequential report "$FINAL_URI" \
-  --output-dir state/prequential-smoke/report
+  --state state/prequential/smoke-multiclass --output-dir state/prequential/smoke-multiclass/report
 uv run --frozen pytest -q tests/unit/prequential
 ```
 
@@ -35,22 +38,24 @@ uv run --frozen continual-bench prequential prepare-axis \
 
 A integração reutiliza o Step Functions Standard, o Map, as filas Batch e a publicação S3 do repositório. Cada job executa uma trajetória inteira. Uma release da mesma revisão deve incluir a versão publicada do workflow, suas funções qualificadas e a definição Batch com imagem por digest. O SHA da configuração é verificado contra o conteúdo empacotado nessa release. O preflight ativo também valida a fila, a capacidade, o orçamento, a versão e o corpo dos objetos.
 
-O exemplo usa o perfil sintético binário. Passe `--dry-run` para planejar. Após validar o plano e os limites para o smoke, o mesmo comando sem `--dry-run` submete a execução.
+O exemplo usa o perfil sintético binário. Exporte `BENCH_BUCKET` e `RELEASE_SHA` com o bucket
+de dados e o SHA completo da release publicada. O Makefile calcula o SHA-256 do perfil.
+Use `aws-prequential-plan` para validar o pedido sem iniciar a campanha e
+`aws-prequential-submit` para iniciar a execução.
 
 ```bash
-CFG=configs/campaigns/prequential/smoke.yaml
-CFG_SHA=$(shasum -a 256 "$CFG" | cut -d' ' -f1)
-uv run --frozen continual-bench aws prequential-submit \
-  --bucket "$BENCH_BUCKET" --release "$RELEASE_SHA" \
-  --config "$CFG" --config-sha256 "$CFG_SHA" \
-  --max-parallel 2 --max-attempts 1 --max-task-attempts 5 \
-  --run-timeout-seconds 900 --queue-timeout-seconds 900 --max-fargate-usd 10 \
-  --dry-run
+make aws-prequential-plan PROFILE=smoke MAX_FARGATE_USD=10
+make aws-prequential-submit PROFILE=smoke MAX_FARGATE_USD=10
 ```
+
+Para perfis reais, publique a fonte e prepare o eixo quando exigido pelo perfil.
+Os alvos AWS aceitam `GRID_SHA256`, `MAX_PARALLEL`, `RUN_TIMEOUT_SECONDS`,
+`QUEUE_TIMEOUT_SECONDS`, `CAMPAIGN_ID` e `RESUME`. Para opções adicionais,
+consulte `uv run --frozen continual-bench aws prequential-submit --help`.
 
 Uma nova submissão usa o nome do arquivo YAML sem a extensão e o horário de início em UTC com precisão de microssegundos, como `smoke--20261201t143025123456z`. Use `--campaign-id` para escolher um nome base. O ID retornado identifica a execução inicial no Step Functions, o prefixo `campaigns/<id>/` no S3 e os jobs do Batch. Os artefatos científicos ficam em `campaigns/<id>/prequential-v1/` e podem ser consultados no Athena com o mesmo ID. A submissão usa uma release com suporte a IDs datados no planejador e no worker.
 
-Use `smoke-multiclass.yaml` para a segunda verificação. Consulte o status com `aws prequential-status --execution-arn "$EXECUTION_ARN"`. Reenvie o mesmo pedido com `--campaign-id "$CAMPAIGN_ID"` usando o ID completo retornado para recuperar a execução anterior. Para retomar unidades faltantes de uma execução encerrada, acrescente `--resume "$RESUME_TOKEN"` ao mesmo pedido. O token distingue a retomada no Step Functions e mantém a data da submissão original, o prefixo S3 e a identidade do plano. O worker readmite somente unidades pendentes, reaproveita recibos já escritos e restaura checkpoints quando presentes. Veja a [semântica de StartExecution](https://docs.aws.amazon.com/step-functions/latest/apireference/API_StartExecution.html).
+Use `PROFILE=smoke-multiclass` para a segunda verificação. Consulte o status com `aws prequential-status --execution-arn "$EXECUTION_ARN"`. Reenvie o mesmo pedido com `CAMPAIGN_ID` igual ao ID completo retornado para recuperar a execução anterior. Para retomar unidades faltantes de uma execução encerrada, acrescente `RESUME` com um token de retomada ao mesmo pedido. O token distingue a retomada no Step Functions e mantém a data da submissão original, o prefixo S3 e a identidade do plano. O worker readmite somente unidades pendentes, reaproveita recibos já escritos e restaura checkpoints quando presentes. Veja a [semântica de StartExecution](https://docs.aws.amazon.com/step-functions/latest/apireference/API_StartExecution.html).
 
 A publicação da fonte real usa `aws prequential-publish-source --bucket "$BENCH_BUCKET" --config "$CFG" --input "$SOURCE"`. A preparação de um eixo retrospectivo usa `aws prequential-prepare-grid --bucket "$BENCH_BUCKET" --config "$CFG" --release "$RELEASE_SHA" --input "$SOURCE"`; forneça o SHA retornado em `--grid-sha256`. O plano verifica a associação entre eixo, fontes, configuração e release. O worker Oracle lê a superfície correspondente ao seu modelo e seed. As políticas causais recebem a grade de preços e as observações disponíveis nas suas próprias fronteiras.
 
