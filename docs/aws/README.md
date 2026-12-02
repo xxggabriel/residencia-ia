@@ -14,7 +14,7 @@ MinIO e Kafka locais.
 | [plan.md](plan.md) | Plano registrado antes da implementação |
 | [operations.md](operations.md) | Bootstrap, CI/CD, datasets, campanhas, SageMaker Studio, MLflow e catálogo |
 | [costs.md](costs.md) | CUR 2.0, Split Cost Allocation Data, tags, Budgets, anomalias, Price List e conciliação |
-| [modules.md](modules.md) | Streaming, Feature Store, ML avançado e BI: ativação, custo e parada |
+| [modules.md](modules.md) | Streaming, Feature Store e ML avançado: ativação, custo e parada |
 | [validation.md](validation.md) | Evidências datadas das validações locais e na conta AWS |
 
 ## Publicação, execução e acompanhamento
@@ -94,7 +94,7 @@ analytics/<tabela>/<campanha>__<run_id>[__<job>].json              JSON Lines pa
 |---|---|---|
 | `continual-bench-persistent` | `infra/cloudformation/persistent.yaml` | Bootstrap. KMS, buckets de dados, artefatos, billing e logs de acesso, ECR. Tudo com `Retain` e proteção contra término. |
 | `continual-bench-cicd` | `infra/cloudformation/cicd.yaml` | Bootstrap. Provedor OIDC do GitHub Actions e roles de deploy. |
-| `continual-bench-runtime` | `infra/cloudformation/root.yaml` | GitHub Actions. Aninha `network`, `execution`, `observability`, `analytics` (Core) e `billing`, `streaming`, `features`, `ml`, `bi` (ativáveis). O módulo de execução cria o MLflow App com `EnableMlflowTracking=true`. |
+| `continual-bench-runtime` | `infra/cloudformation/root.yaml` | GitHub Actions. Aninha `network`, `execution`, `observability`, `analytics` (Core) e `billing`, `streaming`, `features`, `ml` (ativáveis). O módulo de execução cria o MLflow App com `EnableMlflowTracking=true`. |
 | `continual-bench-interface-endpoints` | `infra/cloudformation/modules/interface-endpoints.yaml` | Criada sob demanda pelos workflows e removida quando as filas e as execuções ficam ociosas. |
 | `continual-bench-studio` | `infra/cloudformation/studio.yaml` | Pipeline de campanhas com callbacks para Step Functions, implantado separadamente. |
 | `continual-bench-studio-native` | `infra/cloudformation/studio-native.yaml` | Pipeline nativo para perfil, treinamento e tuning do Social, implantado separadamente. |

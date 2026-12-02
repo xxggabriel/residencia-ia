@@ -39,7 +39,7 @@ requests direcionados à `main` e é reutilizado pelo deploy. Pushes fora de `ma
 |---|---|
 | `verify` | Executa o workflow CI reutilizável com dependências fixadas por hash, Ruff, validação offline de CloudFormation e ASL e pytest em quatro partições. |
 | `build` | Valida o ASL na AWS e publica imagens `linux/amd64` com `build_images.sh`. O script reaproveita a tag imutável `git-<sha>` existente e resolve o digest no ECR. Valida imagens novas com selftest e contrato SageMaker antes do push. Também empacota os templates, o zip do Lambda e o código de Glue e Flink. |
-| `deploy` | Aplica o change set do runtime com `deploy_change_set.sh` e lê os parâmetros operacionais do objeto S3 indicado por `RUNTIME_CONFIG_KEY`. Um change set vazio é removido sem falhar. |
+| `deploy` | Aplica o change set do runtime com `deploy_change_set.sh` e lê os parâmetros operacionais do objeto S3 indicado por `RUNTIME_CONFIG_KEY`. Registra e ignora overrides que o template de destino não declara. Um change set vazio é removido sem falhar. |
 | `release` | `write_release.py` confere as saídas da stack contra o build e os digests no ECR. Grava `releases/<sha>/release.json` uma vez e move `releases/latest.json`. |
 
 O manifesto de release contém o Git SHA, as imagens por digest, o tipo de execução do

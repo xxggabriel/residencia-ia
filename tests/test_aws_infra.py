@@ -569,10 +569,9 @@ def test_optional_modules_are_explicit_and_stopped_by_default():
         "EnableOnlineStore",
         "EnableMl",
         "EnableEndpoint",
-        "EnableBi",
     ):
         assert root["Parameters"][flag]["Default"] == "false"
-    for name in ("Streaming", "Features", "Ml", "Bi", "Billing"):
+    for name in ("Streaming", "Features", "Ml", "Billing"):
         assert root["Resources"][name]["Condition"]
     flink = template("modules/streaming.yaml")["Resources"]["WindowsApplication"]["Properties"]
     assert "RunConfiguration" not in flink
@@ -637,7 +636,7 @@ def test_asl_validator_rejects_unsafe_definitions(tmp_path):
     assert any("never EC2" in e for e in ASL.validate_file(path))
 
 
-def test_runtime_parameters_pin_build_outputs():
+def test_runtime_parameters_pin_build_outputs(capsys):
     compose = script("runtime_parameters").compose
     build = {
         "git_sha": "a" * 40,
@@ -653,6 +652,16 @@ def test_runtime_parameters_pin_build_outputs():
     assert (values["BenchmarkVcpus"], values["BenchmarkMemoryMiB"]) == ("1", "2048")
     with pytest.raises(SystemExit):
         compose(build, {"RuntimeImage": "r:latest"})
+    overrides["RemovedParameter"] = "true"
+    values = {
+        p["ParameterKey"]: p["ParameterValue"]
+        for p in compose(build, overrides, {"EnableStreaming", "BenchmarkVcpus", "BenchmarkMemoryMiB"})
+    }
+    assert values["EnableStreaming"] == "true"
+    assert "RemovedParameter" not in values
+    assert "RemovedParameter" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        compose(build, {"RuntimeImage": "r:latest"}, set())
 
 
 def test_release_manifest_composition_refuses_mismatched_deploys():

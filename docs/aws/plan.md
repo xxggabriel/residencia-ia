@@ -38,7 +38,7 @@ As execuções posteriores estão em [Evidências de validação](validation.md)
    registro de modelos.
 4. Reconciliação, consolidação, Lambda de controle, eventos e alertas.
 5. CloudFormation: persistente, CI/CD e raiz com módulos; ASL das duas state machines.
-6. Módulos ativáveis: streaming, Feature Store, ML e BI. Custos: CUR 2.0, Budgets, anomalias,
+6. Módulos ativáveis: streaming, Feature Store e ML. Custos: CUR 2.0, Budgets, anomalias,
    Price List e conciliação.
 7. Testes, documentação operacional, validações e build das imagens.
 

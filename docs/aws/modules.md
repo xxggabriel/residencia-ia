@@ -80,11 +80,3 @@ O candidato referencia o snapshot, a run, o relatório, o
 `ZiaPredictor` reproduz as predições arquivadas do holdout. No build, a imagem `ml` passa pelo
 contrato `/ping` e `/invocations`. Os checkpoints intermediários ficam em `models/` de cada
 tentativa.
-
-## BI (`EnableBi=true`, `QuickSightPrincipalArn=...`)
-
-Pré-requisitos: assinatura Amazon Quick Sight Enterprise em us-east-1 e um usuário ou grupo
-Quick Sight. A role de serviço do Quick Sight precisa de acesso ao Athena, ao bucket de dados
-(incluindo `athena-results/`) e à chave KMS: Quick Sight → Manage → Security & permissions.
-O módulo cria a fonte Athena, o dataset que junta métricas por política com estimativas de
-custo por tentativa e a análise "policy comparison".

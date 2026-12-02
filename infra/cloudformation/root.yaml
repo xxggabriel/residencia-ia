@@ -2,7 +2,7 @@ AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   continual-bench runtime root stack (deployed by the pipeline on every merge to main). Nests
   the network/security, execution, observability and tracking modules (Core profile) and the
-  explicitly activated Streaming, Feature Store, ML, BI and billing modules. Persistent data
+  explicitly activated Streaming, Feature Store, ML and billing modules. Persistent data
   lives in the separate persistent stack, referenced through its exports.
 
 Metadata:
@@ -145,27 +145,14 @@ Parameters:
   EndpointModelDataUrl:
     Type: String
     Default: ""
-  EnableBi:
-    Type: String
-    Default: "false"
-    AllowedValues: ["true", "false"]
-  QuickSightPrincipalArn:
-    Type: String
-    Default: ""
 
 Conditions:
   Billing: !Equals [!Ref EnableBilling, "true"]
   Streaming: !Equals [!Ref EnableStreaming, "true"]
   FeatureStore: !Equals [!Ref EnableFeatureStore, "true"]
   Ml: !Equals [!Ref EnableMl, "true"]
-  Bi: !Equals [!Ref EnableBi, "true"]
 
 Rules:
-  BiNeedsPrincipal:
-    RuleCondition: !Equals [!Ref EnableBi, "true"]
-    Assertions:
-      - Assert: !Not [!Equals [!Ref QuickSightPrincipalArn, ""]]
-        AssertDescription: EnableBi=true requires QuickSightPrincipalArn
   EndpointNeedsMl:
     RuleCondition: !Equals [!Ref EnableEndpoint, "true"]
     Assertions:
@@ -326,18 +313,6 @@ Resources:
         MlImage: !Ref MlImage
         EndpointModelDataUrl: !Ref EndpointModelDataUrl
       Tags: [{Key: cb-stack, Value: !Ref Project}, {Key: cb-component, Value: ml}]
-
-  Bi:
-    Type: AWS::CloudFormation::Stack
-    Condition: Bi
-    Properties:
-      TemplateURL: modules/bi.yaml
-      Parameters:
-        Project: !Ref Project
-        WorkGroupName: !GetAtt Analytics.Outputs.WorkGroupName
-        AnalyticsDatabase: !GetAtt Analytics.Outputs.DatabaseName
-        QuickSightPrincipalArn: !Ref QuickSightPrincipalArn
-      Tags: [{Key: cb-stack, Value: !Ref Project}, {Key: cb-component, Value: bi}]
 
 Outputs:
   BenchmarkArtifactsBucket:
