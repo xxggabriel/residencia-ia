@@ -9,7 +9,7 @@ desempenho construída com a geometria de cada campanha (`configs/campaigns/preq
   ações do motor: refit ou fine-tune, sobre a janela recente ou sobre o histórico;
 * o custo segue a referência do motor: ``C_alpha = alpha * R + soma(erro_t)``. R conta promoções por refit.
 
-Simplificações em relação ao motor `continual-bench prequential run` (validado à parte, ver docs_v2):
+Simplificações em relação ao motor `continual-bench prequential run` (validado à parte, ver docs):
 o modelo inicial é treinado só no último lote offline; `online` (River) não se aplica ao XGBoost; o custo de
 fine-tuning é reportado em separado (`cost_ft`).
 """

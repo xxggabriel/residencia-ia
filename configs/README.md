@@ -19,7 +19,7 @@ A [matriz INSECTS histórica](matrices/insects-72.yaml) planejou 72 unidades bin
 incrementais; o recorte arquivado da Semana 10 contém 66 resultados concluídos.
 A [matriz piloto](matrices/insects-pilot.yaml) inclui streaming e incremental; o planejador aplica
 CARA, UPF e Oracle apenas no incremental (9 casos no total).
-Os perfis atuais estão no [guia de fontes prequential](../docs_v2/Benchmarks-Prequential-Fontes.md#insects).
+Os perfis atuais estão no [guia de fontes prequential](../docs/protocolo-prequential/03-Fontes-e-Protocolos.md#insects).
 
 A campanha concluiu os 60 runs da [matriz corretiva INSECTS](matrices/insects-corrected.yaml):
 duas fontes integrais, dois modelos, cinco políticas e as seeds 42, 43 e 44.
