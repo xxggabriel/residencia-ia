@@ -6,7 +6,7 @@ com protocolos de avaliação explícitos e rastreamento de experimentos. A exec
 com Docker Compose ou na AWS.
 
 > **Escopo.** Os testes rápidos e os *smokes* validam algoritmo, protocolo e integração, não desempenho.
-> Nenhum resultado aqui é alegação de estado da arte. Veja os limites em [docs/reliability.md](docs/reliability.md).
+> Nenhum resultado aqui é alegação de estado da arte.
 
 ## Sumário
 
@@ -106,16 +106,15 @@ Executa 63 configurações em subprocessos separados e grava `matrix-summary.jso
 O motor prequential preserva a ordem da fonte. Nos exemplos com relógio simulado,
 `timestamp = epoch + sequência`. No motor por evento ou lote com políticas comuns,
 o aquecimento inicial fica fora do placar e os rótulos pendentes são drenados ao final.
-CARA, UPF e Oracle usam uma [fase offline da matriz](docs/cost-aware-retraining.md#binário-incremental).
+CARA, UPF e Oracle usam uma fase offline da matriz.
 O fluxo binário exige `timestamp` estritamente crescente e `available_at` não decrescente.
 No protocolo prequential binário, os diagnósticos de retenção usam probes independentes em fontes
 sintéticas ou exemplos reservados em fontes reais que suportam esse diagnóstico. No caminho com
 reserva no próprio fluxo, esses exemplos ficam fora do treino, do detector e do placar prequential.
-Veja [observações e retenção](docs/benchmark-observations.md#retenção-por-episódio).
 
 ## Componentes e extensão
 
-Arquitetura em camadas ([docs/architecture.md](docs/architecture.md)): `core/` (contratos, políticas, motor,
+Arquitetura em camadas: `core/` (contratos, políticas, motor,
 métricas, sem dependências externas) → `config/` → `datasets/`, `models/`, `detectors/` (catálogos) →
 `evaluation/` → `application/` → `infrastructure/` e `orchestration/`.
 
@@ -123,7 +122,7 @@ métricas, sem dependências externas) → `config/` → `datasets/`, `models/`,
 |---|---|
 | Modelo | Regressão logística e linear, Hoeffding Tree, kNN (River) |
 | Detector | ADWIN, DDM, EDDM, HDDM-A/W, Page-Hinkley, KSWIN, nenhum |
-| Política | nenhuma, online, periódica, por drift, por desempenho; em lotes (binário incremental e Zia): CARA-T/CT/P, UPF e Oracle ([docs](docs/cost-aware-retraining.md)) |
+| Política | nenhuma, online, periódica, por drift, por desempenho; em lotes (binário incremental e Zia): CARA-T/CT/P, UPF e Oracle ([políticas prequential](docs_v2/Benchmarks-Prequential.md#políticas-e-compatibilidade)) |
 | Persistência | Ponto de recuperação local atômico, S3/MinIO, MLflow |
 
 O detector **não** decide retreinamento: as políticas impõem `cooldown`, `min_samples`, `min_window` e
@@ -143,8 +142,7 @@ melhores pesos). Um guarda de memória ciente de cgroup converte iminência de O
 
 A Semana 09 também trouxe políticas por desempenho e custo, detectores River, promoção independente do
 treino, fontes com drift explícito, admissão de datasets locais, avaliação tipada de regressão/multiclasse e
-métricas futuras com modelos congelados. Detalhes em [docs/task-coverage.md](docs/task-coverage.md) e
-[docs/task-report.md](docs/task-report.md).
+métricas futuras com modelos congelados.
 
 O worker iterativo treina os 17 datasets do catálogo por padrão. Workers que compartilham o diretório
 de saída usam uma fila de datasets. Configure `MLFLOW_TRACKING_URI` para publicar as métricas no MLflow.
@@ -157,8 +155,6 @@ uv run continual-bench iterative-worker --cache /caminho/cache \
 
 ## Conjuntos de dados
 
-O [catálogo de aquisição e experimentos](docs/dataset-catalog.md) distingue as 17 entradas da
-suíte por épocas das fontes adicionais disponíveis para matrizes.
 `continual-bench components` lista as fontes registradas no catálogo executável. A preparação e a admissão
 são explícitas e seguem os locks ou manifestos de cada fonte.
 
@@ -169,7 +165,7 @@ são explícitas e seguem os locks ou manifestos de cada fonte.
 | Fluxos reais com loaders próprios | INSECTS balanceado, Gas Sensor Array Drift e duas variantes binárias desbalanceadas de INSECTS |
 | Imagens | Split MNIST, Permuted MNIST, Split CIFAR-10/100, CORe50, CLEAR-10/100 |
 
-Os [benchmarks Zia Data Labs](docs/zia-benchmarks.md) (rede social, fraude e e-commerce) usam fluxos
+Os benchmarks Zia Data Labs (rede social, fraude e e-commerce) usam fluxos
 Parquet temporais próprios e rodam com Docker Compose e na AWS. Na AWS, o catálogo do SageMaker Unified Studio
 publica os snapshots e reúne os links para os runs Zia correspondentes no MLflow.
 
@@ -177,9 +173,7 @@ Cada execução registra fonte, versão, semente, SHA-256 do JSONL, limites dos 
 Os datasets OpenML não têm fronteiras de drift anotadas no contrato. As duas variantes binárias de
 INSECTS têm fronteiras publicadas, reservadas à avaliação e à auditoria. Consulte os locks
 [OpenML](configs/contracts/real-sources.lock.json) e [USP/UCI](configs/contracts/real-streams.lock.json).
-Veja [docs/image-datasets.md](docs/image-datasets.md), [docs/real-streams.md](docs/real-streams.md),
-[docs/temporal-vision.md](docs/temporal-vision.md) e
-[aquisição e execução](docs/task-dataset-execution.md).
+Os perfis prequential têm um [guia de fontes](docs_v2/Benchmarks-Prequential-Fontes.md).
 
 ## Execução em serviços reais
 
@@ -205,12 +199,9 @@ docker compose -f compose.yaml --env-file /caminho/privado/benchmark.env \
   exec worker-1 pytest -q -m services tests/test_services.py
 ```
 
-As DAGs do Airflow são manuais. Elas incluem `benchmark_smoke`, a [família de campanhas binárias](docs/benchmark-operations.md#executar-no-airflow),
+As DAGs do Airflow são manuais. Elas incluem `benchmark_smoke`, a família de campanhas binárias,
 `benchmark_task_suite` e `benchmark_zia_<dataset>`. A `benchmark_task_suite` exige
 que todas as fontes tenham sido aprovadas no mesmo contrato de código, dependências e locks.
-
-Operação completa, ZenML/MinIO e evidências: [docs/benchmark-operations.md](docs/benchmark-operations.md),
-[docs/zenml-observability.md](docs/zenml-observability.md) e [docs/mlflow-tracking.md](docs/mlflow-tracking.md).
 
 > O MinIO comunitário está arquivado. O laboratório fixa a versão de segurança de outubro de 2025, compila
 > do código-fonte e mantém a licença AGPL. Não equivale a um serviço mantido para produção.
@@ -222,12 +213,12 @@ e campanhas Batch. A configuração base usa Fargate Spot para o benchmark e Far
 para o preparo. S3, Glue e Athena preservam e consultam os resultados; o CUR 2.0 fornece dados de
 faturamento. O runtime aceita uma ou duas sub-redes privadas. O gateway S3 atende as sub-redes
 configuradas; os endpoints de interface são provisionados sob demanda e compartilhados pelos
-workflows. Consulte o [ciclo dos endpoints](docs/aws/operations.md#7-ciclo-dos-endpoints-de-interface).
+workflows.
 
 No SageMaker Studio, `continual-bench-campaign` acompanha a preparação, o workflow Batch e a
 verificação do resultado. `continual-bench-native` acompanha jobs de Processing, Training e Tuning.
 O app serverless `continual-bench-mlflow` exibe as métricas das campanhas Zia, das matrizes e dos
-jobs nativos. O catálogo tabular fica em **SageMaker Unified Studio**. Veja o [guia de operação na AWS](docs/aws/operations.md#campanhas-no-sagemaker-studio).
+jobs nativos. O catálogo tabular fica em **SageMaker Unified Studio**.
 
 Smoke local com fixtures:
 
@@ -242,9 +233,7 @@ inspecionar um plano local. Na AWS, `make aws-prequential-plan` valida o pedido 
 
 Para pedidos JSON, use `make aws-campaign REQUEST=<arquivo.json>` ou
 `make aws-dataset REQUEST=<arquivo.json>`. O Makefile também cobre validação, imagens, bootstrap,
-UIs (`aws-mlflow-ui`, `aws-studio-ui`), cancelamento e teardown. Veja
-[docs/aws/README.md](docs/aws/README.md), [custos](docs/aws/costs.md) e
-[contabilidade de custos](docs/cost-accounting.md).
+UIs (`aws-mlflow-ui`, `aws-studio-ui`), cancelamento e teardown.
 
 ## Estrutura do repositório
 
@@ -255,7 +244,7 @@ dags/                  DAGs do Airflow
 scripts/               campanhas, validações, análise e execução de benchmarks
 infra/                 CloudFormation, Step Functions, Athena, Glue, Flink e SageMaker
 docker/ compose*.yaml  imagens e conjuntos de serviços
-docs/                  documentação e evidências de validação versionadas
+docs_v2/               protocolo, execução e artefatos dos benchmarks prequential
 examples/              plugins de referência
 tests/                 testes unitários e de integração
 ```
@@ -272,23 +261,21 @@ make lint    # ruff
 - Nos testes de paridade de métricas, cache de matrizes e invariância do holdout de Zia,
   o CI roda a seed 42 para Social e Fraud. As seeds 43 e 44 rodam com `make test` ou,
   isoladamente, com `uv run --frozen pytest -m zia_extended_seeds`.
-- Para o escopo e as evidências de implantação, veja [validação na AWS](docs/aws/validation.md).
 
 ## Documentação
 
-A [suíte de comparação entre datasets](docs/dataset-suite.md) usa um novo protocolo
+A suíte de comparação entre datasets usa um novo protocolo
 comum. A seleção AWS atual contém Electricity, Airlines e duas variantes INSECTS:
 1.392.014 exemplos nas fontes completas, 132 unidades com três seeds e onze políticas,
 até 100 épocas e retenção exclusiva de métricas. São oito campanhas, com 84 unidades
-base e 48 que reutilizam as matrizes CARA. O [runbook Fargate Spot](docs/aws/dataset-suite.md)
-descreve a admissão, o deploy e as duas fases, com 2 vCPU e 4 GiB por tarefa e teto
-de 64 vCPU. O preflight local pode cobrir os sete streams e seus 231 casos; Fraud,
+base e 48 que reutilizam as matrizes CARA. O plano das duas fases prevê 2 vCPU e 4 GiB
+por tarefa e teto de 64 vCPU. O preflight local pode cobrir os sete streams e seus 231 casos; Fraud,
 E-commerce e Social permanecem fora desta seleção AWS, e suas evidências históricas
 são preservadas. Online possui uma rodada separada. A conclusão exige os contratos,
 recibos e verificações do runbook, com todas as unidades conferidas e nenhum job
 ativo da suíte.
 
-O [protocolo corretivo e a campanha de avaliação](docs/benchmark-corrections.md)
+O protocolo corretivo e a campanha de avaliação
 descrevem disponibilidade de rótulos, separação treino/teste, retenção exclusiva de
 métricas e execução com o mesmo código em ambiente local ou AWS. A campanha concluiu
 60 de 60 runs INSECTS e 24 ensaios UPF em oito jobs, nas seeds 42, 43 e 44, com
@@ -296,20 +283,17 @@ cobertura integral das fontes admitidas. Online ficou adiado para a próxima rod
 com quatro configurações e 12 runs. Os resultados históricos da Semana 10 permanecem
 preservados.
 
-O [dossiê da campanha corretiva](docs/evidencias/benchmark-corrigido/README.md) reúne
-o registro da execução e da conferência dos artefatos. Conclusão de execução não
-substitui essa conferência. O protocolo UPF integral difere das janelas e da baseline
+A conferência dos artefatos é uma etapa posterior à execução. O protocolo UPF integral difere das janelas e da baseline
 do artigo; sua AUC não representa uma reprodução equivalente dos números publicados.
 Custos de cenário permanecem separados de faturamento real. A portabilidade do código
 não comprova, por si só, que esses resultados tenham sido executados na AWS.
 
 | Para | Consulte |
 |---|---|
-| Entender e estender o código | [Arquitetura](docs/architecture.md), [configurações](configs/README.md), [diagrama do ciclo de vida](docs/diagrams/ciclo-de-vida-sistema.drawio.pdf) |
-| Selecionar dados e comparar métodos | [Catálogo](docs/dataset-catalog.md), [fluxos INSECTS e Gas](docs/real-streams.md), [Zia](docs/zia-benchmarks.md), [políticas por custo](docs/cost-aware-retraining.md), [referências de pesquisa](docs/research.md) |
-| Operar o laboratório | [Docker Compose e Airflow](docs/benchmark-operations.md), [AWS](docs/aws/README.md), [recuperação](docs/reliability.md) |
-| Interpretar métricas e artefatos | [Contrato de métricas](docs/tracking-metrics.md), [observações por ajuste](docs/benchmark-observations.md), [MLflow](docs/mlflow-tracking.md), [custos](docs/cost-accounting.md) |
-| Consultar resultados arquivados | [Semana 09](docs/task-report.md), [Semana 10: CARA/UPF](docs/evidencias/semana-10/cara-upf/README.md), [Semana 10: INSECTS](docs/evidencias/semana-10/insects/README.md), [campanha corretiva](docs/evidencias/benchmark-corrigido/README.md), [validações AWS](docs/aws/validation.md) |
+| Entender e estender o código | [Código](src/continual_bench/), [configurações](configs/README.md) |
+| Selecionar dados e comparar métodos | [Fontes prequential](docs_v2/Benchmarks-Prequential-Fontes.md), [políticas e referências de pesquisa](docs_v2/Benchmarks-Prequential.md) |
+| Executar campanhas prequential | [Guia de execução local e na AWS](docs_v2/Execucao-Benchmarks-Prequential.md) |
+| Interpretar métricas e artefatos prequential | [Métricas científicas](docs_v2/Benchmarks-Prequential.md#métricas-científicas), [contrato de artefatos](docs_v2/Benchmarks-Prequential-Artefatos.md) |
 
 A campanha INSECTS da Semana 10 arquivou **66 de 72 unidades concluídas**; o comparativo de
 Electricity/Airlines arquivou o protocolo pareado local e experimentos de referência dos artigos.

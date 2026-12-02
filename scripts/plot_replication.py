@@ -1,7 +1,7 @@
 """Draw the replication figures from the result JSON files. Usage:
 
-    python scripts/plot_replication.py docs/results/upf-*.json docs/results/cara-*.json \
-        --output docs/results/plots
+    python scripts/plot_replication.py reports/replication/upf-*.json reports/replication/cara-*.json \
+        --output reports/replication/plots
 """
 
 import argparse
@@ -19,7 +19,7 @@ from continual_bench.evaluation.replication_plots import (
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("results", nargs="+", type=Path)
-    parser.add_argument("--output", type=Path, default=Path("docs/results/plots"))
+    parser.add_argument("--output", type=Path, default=Path("reports/replication/plots"))
     args = parser.parse_args()
     upf, cara, schedules, comparisons = {}, {}, [], []
     for path in args.results:
