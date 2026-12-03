@@ -13,7 +13,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.ticker import PercentFormatter
 
-DEFAULT = Path(__file__).resolve().parents[1] / "docs/evidencias/semana-10/cara-upf"
 LABELS = {
     "cara": "CARA-T",
     "cara_cumulative": "CARA-CT",
@@ -328,7 +327,9 @@ def plot_gap(root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, default=DEFAULT)
+    parser.add_argument(
+        "--root", type=Path, required=True, help="archived CARA/UPF directory containing dados/"
+    )
     parser.add_argument("--electricity", type=Path)
     parser.add_argument("--airlines", type=Path)
     args = parser.parse_args()

@@ -1,6 +1,6 @@
 """Draw candidate models and the CARA-T schedule for a short reference stream.
 
-python scripts/plot_schedule.py covcon-d electricity --seeds 5 --output docs/results
+python scripts/plot_schedule.py covcon-d electricity --seeds 5 --output reports/replication
 """
 
 import argparse
@@ -21,7 +21,7 @@ def main():
     parser.add_argument("--electricity", help="original elec.csv")
     parser.add_argument("--airlines")
     parser.add_argument("--covertype")
-    parser.add_argument("--output", type=Path, default=Path("docs/results"))
+    parser.add_argument("--output", type=Path, default=Path("reports/replication"))
     args = parser.parse_args()
     options = dict(
         electricity_path=args.electricity, airlines_path=args.airlines, covertype_path=args.covertype

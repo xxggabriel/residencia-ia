@@ -1,7 +1,8 @@
 """Replicate CARA Tables 2-4 (SCPE, query accuracy, #retrains). Usage:
 
+mkdir -p reports/replication
 python scripts/replicate_cara.py covcon-d circle-d electricity covertype [--seeds 5] \\
-    --output docs/results/cara.json --log docs/results/cara-progress.jsonl
+    --output reports/replication/cara-results.json --log reports/replication/cara-progress.jsonl
 
 Progress lines go to stdout (flushed) and, with --log, as one JSON object per event. The result JSON is
 rewritten after every finished dataset, so partial results can be plotted while the run continues.

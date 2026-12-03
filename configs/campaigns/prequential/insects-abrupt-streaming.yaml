@@ -82,7 +82,17 @@ dataset:
 protocol:
   batch_size: 10000
   report_window: 1000
-  evaluation_end: 355275
+  evaluation_end: 352275
+  retention_ranges:
+    temporal_probe_1: [352275, 353275]
+    temporal_probe_2: [353275, 354275]
+    temporal_probe_3: [354275, 355275]
+  continual_task_probes:
+    temporal_probe_1: 7
+    temporal_probe_2: 19
+    temporal_probe_3: 35
+  continual_initial_baseline: uniform_canonical_argmax
+  continual_joint_baseline: true
   reference: https://arxiv.org/html/2005.00113#S7.SS1
   name: souza2020-river-adaptation-v1
   initial_size: 1
@@ -90,8 +100,8 @@ protocol:
   train_fraction: 1.0
   decision_clock: event
   report_stride: 100
-  split_origin: First observation initializes the model (local causal prefix); remaining full stream is
-    scored test-then-train.
+  split_origin: First observation initializes the model (local causal prefix). The factual prefix
+    after that event is scored test-then-train before the reserved probes.
   window_origin: Souza et al. §7.1 uses a 1000-observation sliding accuracy window; 10000 events between
     version snapshots is a local replay extension.
 models:

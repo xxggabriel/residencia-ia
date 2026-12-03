@@ -20,13 +20,10 @@ CONFIGS = Path(__file__).parents[3] / "configs" / "campaigns" / "prequential"
     [
         ("airlines-upf", 8, 3000, 2),
         ("electricity-upf", 8, 2000, 2),
-        ("insects-abrupt-streaming", 36, 5274, 6),
-        ("insects-reoccurring-streaming", 46, 2043, 6),
-        ("insects-abrupt-retraining", 35, 5275, 6),
-        ("insects-reoccurring-retraining", 45, 2044, 6),
-        ("zia-fraud", 199, 250000, 2),
-        ("zia-ecommerce", 199, 250000, 2),
-        ("zia-social", 399, 250000, 4),
+        ("insects-abrupt-streaming", 36, 2274, 6),
+        ("insects-reoccurring-streaming", 45, 6999, 6),
+        ("insects-abrupt-retraining", 35, 2275, 6),
+        ("insects-reoccurring-retraining", 44, 7000, 6),
     ],
 )
 def test_versioned_source_plans_have_fixed_geometry(file, batches, tail, classes):
@@ -40,6 +37,33 @@ def test_versioned_source_plans_have_fixed_geometry(file, batches, tail, classes
     assert plan["geometry"]["snapshot_triangle_pairs"] == batches * (batches - 1) // 2
     assert len(plan["config"]["dataset"]["classes"]) == classes
     assert {unit["seed"] for unit in plan["units"]} == {42, 43, 44}
+
+
+@pytest.mark.parametrize(
+    ("profile", "end", "checkpoints"),
+    [
+        ("airlines-upf", 45000, [1, 4, 7]),
+        ("electricity-upf", 30000, [1, 4, 7]),
+        ("insects-abrupt-streaming", 352275, [7, 19, 35]),
+        ("insects-abrupt-retraining", 352275, [6, 18, 34]),
+        ("insects-reoccurring-streaming", 447000, [13, 28, 44]),
+        ("insects-reoccurring-retraining", 447000, [12, 27, 43]),
+    ],
+)
+def test_real_profiles_configure_disjoint_continual_probes(profile, end, checkpoints):
+    plan = build_plan(load_campaign(CONFIGS / f"{profile}.yaml"))
+    config = plan["config"]
+    protocol = config["protocol"]
+    assert protocol["evaluation_end"] == end
+    assert all(point < end for point in config["dataset"].get("changepoints", []))
+    cohorts = [f"temporal_probe_{index}" for index in range(1, 4)]
+    assert protocol["retention_ranges"] == {
+        name: [end + index * 1000, end + (index + 1) * 1000] for index, name in enumerate(cohorts)
+    }
+    assert protocol["continual_task_probes"] == dict(zip(cohorts, checkpoints, strict=True))
+    assert checkpoints[-1] == plan["geometry"]["batches"] - 1
+    assert protocol["continual_initial_baseline"] == "uniform_canonical_argmax"
+    assert protocol["continual_joint_baseline"] is True
 
 
 def _raw_zia_fixture(name, root, monkeypatch):
@@ -108,12 +132,52 @@ def _raw_zia_fixture(name, root, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("name", "labels"), [("fraud", [1, 0, 0, 0]), ("ecommerce", [1, 0, 0, 0]), ("social", [0, 1, 2, 3])]
+    ("name", "labels", "features"),
+    [
+        (
+            "fraud",
+            [1, 0, 0, 0],
+            "amount account_age_days international zip_mismatch currency_code "
+            "merchant_category_code card_type_code country_code hour_of_day weekday",
+        ),
+        (
+            "ecommerce",
+            [1, 0, 0, 0],
+            "quantity unit_price order_total shipping_cost discount category_code payment_code weekday",
+        ),
+        (
+            "social",
+            [0, 1, 2, 3],
+            "same_region source_age target_age source_in source_out target_in target_out",
+        ),
+    ],
 )
-def test_zia_preparation_retains_original_ids_and_causal_columns(name, labels, tmp_path, monkeypatch):
+def test_zia_preparation_retains_original_ids_and_causal_columns(
+    name, labels, features, tmp_path, monkeypatch
+):
     spec = _raw_zia_fixture(name, tmp_path, monkeypatch)
-    cfg = load_campaign(CONFIGS / f"zia-{name}.yaml")
-    cfg["dataset"].update(raw_sha256=spec["sha256"], rows=spec["rows"])
+    cfg = {
+        "name": name,
+        "dataset": {
+            "name": name,
+            "adapter": "zia_parquet",
+            "revision": spec["revision"],
+            "raw_sha256": spec["sha256"],
+            "sha256": None,
+            "rows": spec["rows"],
+            "preparation": zia.PREQUENTIAL_FORMAT,
+            "classes": spec["classes"],
+            "features": features.split(),
+            "source": spec["file"],
+            "license": "Repository fixture",
+            "order": "event time and original event ID",
+            "time_unit": "event",
+            "transformation": "Zia prequential feature projection",
+        },
+        "protocol": {"initial_size": 1, "batch_size": 1},
+        "models": [{"name": "xgboost"}],
+        "policies": ["frozen"],
+    }
     if "nodes" in spec:
         cfg["dataset"]["nodes_sha256"] = spec["nodes_sha256"]
     prepared = prepare_zia_campaign(cfg, tmp_path)

@@ -6,10 +6,14 @@ set -euo pipefail
 STACK="$1"; TEMPLATE="$2"; PARAMETERS="$3"; ROLE="$4"; GIT_SHA="$5"
 if [[ -n "${ARTIFACTS_BUCKET:-}" && -n "${RUNTIME_CONFIG_KEY:-}" ]] && \
    aws s3api head-object --bucket "$ARTIFACTS_BUCKET" --key "$RUNTIME_CONFIG_KEY" >/dev/null 2>&1; then
-  aws s3 cp "s3://$ARTIFACTS_BUCKET/$RUNTIME_CONFIG_KEY" /tmp/runtime-overrides.json --quiet
+  WORK="$(mktemp -d)"
+  trap 'rm -rf "$WORK"' EXIT
+  aws s3 cp "s3://$ARTIFACTS_BUCKET/$RUNTIME_CONFIG_KEY" "$WORK/overrides.json" --quiet
+  aws cloudformation validate-template --template-body "file://$TEMPLATE" \
+    --query 'Parameters[].ParameterKey' --output json > "$WORK/parameter-keys.json"
   python3 scripts/aws/runtime_parameters.py "${BUILD_OUTPUT:-$(dirname "$PARAMETERS")/build-output.json}" \
-    /tmp/runtime-overrides.json > /tmp/runtime-parameters.json
-  PARAMETERS=/tmp/runtime-parameters.json
+    "$WORK/overrides.json" "$WORK/parameter-keys.json" > "$WORK/parameters.json"
+  PARAMETERS="$WORK/parameters.json"
 fi
 TYPE=UPDATE
 STATUS="$(aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].StackStatus' --output text 2>/dev/null || echo NONE)"
