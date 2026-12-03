@@ -1,7 +1,7 @@
 # Documentação do Projeto — Continual Bench
 
-**Título:** *Atualização de Modelos de Aprendizado de Máquina sob Deriva de Conceito*  
-**Subtítulo:** *Avaliação de Políticas quanto à Qualidade e ao Custo*  
+**Título:** *Atualização de Modelos de Aprendizado de Máquina sob Deriva de Conceito*\
+**Subtítulo:** *Avaliação de Políticas quanto à Qualidade e ao Custo*\
 **Instituição:** Universidade Federal de Goiás (UFG) — Residência em Inteligência Artificial (Turma 4)
 
 ---

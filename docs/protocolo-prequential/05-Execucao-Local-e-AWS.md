@@ -89,6 +89,10 @@ A DAG manual `benchmark_drift_retraining` recebe bucket, ID da campanha, revisã
 
 Na DAG, deixe `campaign_id` vazio para usar o nome do YAML. A data usada no ID vem do início da execução da DAG e permanece a mesma nas tentativas do operador. Para retomar, informe o ID completo da campanha anterior e o token em `resume`.
 
+Para pedidos JSON, use `make aws-campaign REQUEST=<arquivo.json>` para submeter uma campanha
+e `make aws-dataset REQUEST=<arquivo.json>` para preparar um dataset. Ambos aceitam `SUFFIX`
+para distinguir uma retomada.
+
 ## Verificações e capacidade
 
 O worker do Batch grava snapshots e blocos de previsões no disco efêmero da tarefa. Os checkpoints
